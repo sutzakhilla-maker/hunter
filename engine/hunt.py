@@ -2,6 +2,7 @@
 Finds, proves (offline, local LiteSVM), fixes and retests. Never edits your original code."""
 import difflib, json, os, shutil, subprocess, sys, time, tomllib, urllib.request, uuid
 from pathlib import Path
+from persistence import save_run
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "hunter-sandbox"
@@ -70,7 +71,8 @@ def main():
     if not manifests:
         raise SystemExit("No programs/*/Cargo.toml found.")
 
-    run = ROOT / "runs" / time.strftime("%Y%m%d-%H%M%S")
+    started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    run = ROOT / "runs" / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])
     work = run / "work"
     shutil.copytree(target, work, symlinks=True,
                     ignore=shutil.ignore_patterns(".git", "target", "node_modules", ".env*", "*keypair*.json"))
@@ -184,8 +186,20 @@ def main():
             f.write(json.dumps({"title": title, "result": status}) + "\n")
         (run / "report.md").write_text("\n".join(report))
 
-    (run / "report.md").write_text("\n".join(report + ([] if hyps else ["\nNo hypotheses."])))
-    print(f"Done. {calls} model calls. Report: {run.relative_to(ROOT)}/report.md")
+    final_report = "\n".join(report + ([] if hyps else ["\nNo hypotheses."]))
+    report_file = run / "report.md"
+    report_file.write_text(final_report)
+    save_run(
+        run_key=run.name,
+        target_name=target.name,
+        instruction=instruction,
+        model=HUNT_MODEL,
+        model_calls=calls,
+        report_path=str(report_file.relative_to(ROOT)),
+        report_md=final_report,
+        started_at=started_at,
+    )
+    print(f"Done. {calls} model calls. Report: {report_file.relative_to(ROOT)}")
 
 if __name__ == "__main__":
     main()
