@@ -1,0 +1,87 @@
+"use client";
+
+import { FormEvent, useState } from "react";
+
+type Message = { role: "user" | "assistant"; content: string };
+
+export default function Home() {
+  const [password, setPassword] = useState("");
+  const [unlocked, setUnlocked] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || busy) return;
+    const next = [...messages, { role: "user" as const, content: text }];
+    setMessages(next); setDraft(""); setBusy(true); setError("");
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-hunter-password": password },
+        body: JSON.stringify({ messages: next })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Request failed");
+      setMessages([...next, { role: "assistant", content: data.reply }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+      setMessages(next);
+    } finally { setBusy(false); }
+  }
+
+  if (!unlocked) return (
+    <main className="gate">
+      <div className="gateCard">
+        <div className="mark">H<span>/</span></div>
+        <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
+        <h1>HUNTER<span className="blue">.</span></h1>
+        <p className="muted">Enter your workspace password to access the DeepSeek-powered assistant.</p>
+        <form onSubmit={e => { e.preventDefault(); if (password.trim()) setUnlocked(true); }}>
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Workspace password" autoComplete="current-password" required />
+          <button type="submit">Enter workspace <span>→</span></button>
+        </form>
+        <p className="tiny">Your access password is sent only to the Hunter server.</p>
+      </div>
+    </main>
+  );
+
+  return (
+    <main className="shell">
+      <aside className="sidebar">
+        <div className="brand"><div className="brandIcon">H<span>/</span></div><div><b>HUNTER</b><small>SECURITY INTELLIGENCE</small></div></div>
+        <button className="newChat" onClick={() => { setMessages([]); setError(""); }}>＋ <span>New conversation</span></button>
+        <div className="sideLabel">WORKSPACE</div>
+        <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
+        <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
+        <div className="sideItem mutedItem">▤ <span>Findings</span><em>Coming next</em></div>
+        <div className="sideBottom"><div className="online"><i/> API connection configured at deploy</div><button className="lock" onClick={() => { setUnlocked(false); setPassword(""); }}>Lock workspace</button></div>
+      </aside>
+      <section className="main">
+        <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><span className="model">MODEL · DEEPSEEK API</span></header>
+        <div className="conversation">
+          {messages.length === 0 ? <div className="welcome">
+            <div className="orb">H<span>/</span></div>
+            <p className="eyebrow">AUTONOMOUS SECURITY RESEARCH</p>
+            <h2>Think like an attacker.<br/><span>Prove it with evidence.</span></h2>
+            <p className="muted intro">Give Hunter a task, discuss an audit, or ask it to reason through a code path. The chat is connected to DeepSeek; repository execution will be connected to the Hunter worker next.</p>
+            <div className="suggestions">
+              {["Explain how Hunter's audit engine works","Help me review an Anchor program for access-control flaws","Design a safe test for an unauthorized withdrawal path"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
+            </div>
+          </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
+        </div>
+        <div className="composerWrap">
+          {error && <div className="error">{error}</div>}
+          <form className="composer" onSubmit={send}>
+            <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter... (Enter to send, Shift + Enter for newline)" rows={2}/>
+            <div className="composeFoot"><span>Authorized targets only · No live exploitation</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
+          </form>
+          <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
+        </div>
+      </section>
+    </main>
+  );
+}
