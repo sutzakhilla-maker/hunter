@@ -1,0 +1,17 @@
+# Solana / Anchor checks
+- Signer required and tied to the stored authority
+- Account owner and discriminator verified (UncheckedAccount justified)
+- has_one / constraint links between accounts
+- PDA seeds unique per user and purpose; canonical bump
+- CPI target program verified; PDA signer seeds not forwardable to untrusted programs
+- Reload accounts after CPI
+- Checked math; multiply before divide; rounding favours the protocol
+- Casts that truncate
+- init_if_needed and reinitialisation
+- Closing: data cleared, no revival
+- Duplicate mutable accounts
+- Token mint, authority and token program match; Token-2022 extensions
+- remaining_accounts validated
+- Oracle owner, staleness, confidence
+- Slippage and deadline on trades
+- Admin powers and upgrade authority documented

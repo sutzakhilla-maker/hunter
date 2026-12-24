@@ -1,0 +1,191 @@
+"""Usage: python3 engine/hunt.py targets/NAME "your instruction"
+Finds, proves (offline, local LiteSVM), fixes and retests. Never edits your original code."""
+import difflib, json, os, shutil, subprocess, sys, time, tomllib, urllib.request, uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+IMAGE = "hunter-sandbox"
+HUNT_MODEL = os.getenv("HUNT_MODEL", "deepseek-v4-pro")
+MAX_CALLS = int(os.getenv("MAX_CALLS", "25"))
+calls = 0
+
+def docs(*names):
+    return "\n\n".join((ROOT / "hunter" / n).read_text() for n in names)
+
+def call(system, user):
+    global calls
+    if calls >= MAX_CALLS:
+        raise SystemExit("Stopped: model call limit reached (MAX_CALLS).")
+    calls += 1
+    body = {"model": HUNT_MODEL, "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": system + "\nReply with one JSON object only."},
+                         {"role": "user", "content": user}]}
+    req = urllib.request.Request("https://api.deepseek.com/chat/completions", json.dumps(body).encode(),
+        {"Authorization": "Bearer " + os.environ["DEEPSEEK_API_KEY"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=900) as r:
+        return json.loads(json.load(r)["choices"][0]["message"]["content"])
+
+def docker(work, command, network=False, timeout=1800):
+    """Run a command in the sandbox. The API key is never passed in."""
+    name = "hunt-" + uuid.uuid4().hex[:8]
+    args = ["docker", "run", "--rm", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "4096",
+            "-v", f"{work}:/work", "-w", "/work", "-e", "HOME=/work/.h", "-e", "CARGO_HOME=/work/.h/cargo"]
+    if not network:
+        args += ["--network", "none", "-e", "CARGO_NET_OFFLINE=true"]
+    try:
+        p = subprocess.run(args + [IMAGE, "bash", "-c", command], capture_output=True, text=True,
+                           errors="replace", timeout=timeout)
+        return p.returncode, p.stdout + p.stderr
+    except subprocess.TimeoutExpired:
+        subprocess.run(["docker", "kill", name], capture_output=True)
+        return 124, "TIMEOUT"
+
+def safe_write(work, rel, text):
+    """Write inside the work folder only, even if a test planted a symlink."""
+    path = work / rel
+    if not path.parent.resolve().is_relative_to(work.resolve()):
+        raise ValueError("path escapes work folder: " + rel)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
+    path.write_text(text)
+
+def in_scope(target):
+    f = ROOT / "scope.json"
+    if not f.exists():
+        return False
+    return any((ROOT / t.get("path", "?")).resolve() == target for t in json.loads(f.read_text())["targets"])
+
+def main():
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    target = (ROOT / sys.argv[1]).resolve()
+    instruction = sys.argv[2] if len(sys.argv) > 2 else "Audit all value-moving instructions."
+    if not in_scope(target):
+        raise SystemExit("Not in scope.json. Add this folder only if you own it or a bounty allows it.")
+    manifests = sorted(target.glob("programs/*/Cargo.toml"))
+    if os.getenv("PROGRAM"):
+        manifests = [m for m in manifests if m.parent.name == os.environ["PROGRAM"]]
+    if not manifests:
+        raise SystemExit("No programs/*/Cargo.toml found.")
+
+    run = ROOT / "runs" / time.strftime("%Y%m%d-%H%M%S")
+    work = run / "work"
+    shutil.copytree(target, work, symlinks=True,
+                    ignore=shutil.ignore_patterns(".git", "target", "node_modules", ".env*", "*keypair*.json"))
+    (work / ".h").mkdir()
+
+    crate = manifests[0].parent.relative_to(target)
+    toml = tomllib.loads(manifests[0].read_text())
+    pkg = toml["package"]["name"]
+    lib = toml.get("lib", {}).get("name", pkg.replace("-", "_"))
+    original = {str(p.relative_to(target)): p.read_text() for p in (target / crate / "src").rglob("*.rs")}
+    build = f"cargo build-sbf --manifest-path {crate}/Cargo.toml"
+
+    print("Preparing (downloads dependencies, network on)...")
+    have = toml.get("dev-dependencies", {})
+    missing = [d for d in ("litesvm", "solana-sdk") if d not in have]
+    add = f"cargo add -p {pkg} --dev {' '.join(missing)} && " if missing else ""
+    code, log = docker(work, f"{add}{build} && cargo test -p {pkg} --no-run", network=True, timeout=3600)
+    if code:
+        (run / "prepare.log").write_text(log)
+        raise SystemExit(f"Build failed. See {run}/prepare.log\n{log[-2000:]}")
+    baseline = docker(work, f"{build} && cargo test -p {pkg}")[0] == 0
+
+    source = "\n\n".join(f"=== {name}\n" + "\n".join(f"{i}: {l}" for i, l in enumerate(text.splitlines(), 1))
+                         for name, text in original.items())[:200_000]
+    lock = work / "Cargo.lock"
+    versions = {}
+    if lock.exists() and not lock.is_symlink():
+        for p in tomllib.loads(lock.read_text()).get("package", []):
+            if p["name"] in ("litesvm", "solana-sdk", "anchor-lang"):
+                versions.setdefault(p["name"], []).append(p["version"])
+    lessons_file = ROOT / "runs" / "lessons.jsonl"
+    lessons = lessons_file.read_text()[-4000:] if lessons_file.exists() else ""
+    system = docs("SYSTEM.md", "SAFETY.md", "METHOD.md", "CHECKLIST.md", "CREATIVE.md")
+
+    print("Hunting...")
+    hyps = call(system, f"Instruction from owner: {instruction}\nPast results:\n{lessons}\nSource:\n{source}\n"
+                'Return {"hypotheses":[{"title":"","severity":"","invariant":"","path":"","evidence":""}]} '
+                "with up to 3, best first. An empty list is allowed.").get("hypotheses", [])[:3]
+
+    report = [f"# Hunt report: {target.name}", f"Instruction: {instruction}",
+              f"Existing tests before changes: {'passed' if baseline else 'FAILED'}"]
+    contract = (f"Write ONE Rust integration test file using LiteSVM. Load the program with "
+                f'include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/{lib}.so")). '
+                "Define #[test] fn sanity() showing the normal flow works, and #[test] fn invariant() that "
+                "asserts the invariant HOLDS, with INVARIANT_BROKEN in the assert message. No network, no "
+                f'files, no processes. Crate versions: {versions}. Return {{"test":"..."}}.')
+
+    for n, h in enumerate(hyps, 1):
+        title = str(h.get("title", "untitled"))
+        print(f"[{n}/{len(hyps)}] testing: {title}")
+        test_rel = f"{crate}/tests/hunt_{n}.rs"
+        run_test = f"{build} && cargo test -p {pkg} --test hunt_{n}"
+        status, test, out = "test could not be built or run", "", ""
+        for _ in range(3):
+            test = call(system, f"{contract}\nHypothesis: {json.dumps(h)}\nSource:\n{source}\n"
+                        f"Previous test:\n{test}\nPrevious output:\n{out[-6000:]}")["test"]
+            for name, text in original.items():
+                safe_write(work, name, text)
+            safe_write(work, test_rel, test)
+            code, out = docker(work, run_test)
+            sane = "test sanity ... ok" in out
+            if sane and "test invariant ... FAILED" in out and "INVARIANT_BROKEN" in out:
+                status = "reproduced"
+                break
+            if sane and "test invariant ... ok" in out:
+                status = "not reproduced"
+                break
+        verdict, patch = "", ""
+        if status == "reproduced":
+            check = call(docs("SKEPTIC.md", "SAFETY.md"),
+                         f"Claim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
+                         'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
+            verdict = f"{check.get('verdict')}: {check.get('reason')}"
+        if status == "reproduced" and check.get("verdict") != "REJECTED":
+            print("    reproduced, fixing...")
+            status, fix_out = "reproduced, fix FAILED", ""
+            for _ in range(3):
+                files = call(system, f"Fix the root cause.\nHypothesis: {json.dumps(h)}\nSource:\n{source}\n"
+                             f"Test (do not change):\n{test}\nLast output:\n{fix_out[-6000:]}\n"
+                             f'Return {{"files":{{"{crate}/src/lib.rs":"FULL new file content"}}}} '
+                             "for changed files only.").get("files", {})
+                if not files or any(k not in original for k in files):
+                    fix_out = "Only return existing source files: " + ", ".join(original)
+                    continue
+                for name, text in {**original, **files}.items():
+                    safe_write(work, name, text)
+                safe_write(work, test_rel, test)
+                code, fix_out = docker(work, run_test)
+                if code == 0 and "test invariant ... ok" in fix_out and "test sanity ... ok" in fix_out:
+                    if baseline and docker(work, f"{build} && cargo test -p {pkg}")[0] != 0:
+                        fix_out = "The fix broke existing tests."
+                        continue
+                    status = "reproduced and fixed (review the patch)"
+                    patch = "".join("".join(difflib.unified_diff(
+                        original[k].splitlines(True), v.splitlines(True), "a/" + k, "b/" + k))
+                        for k, v in files.items())
+                    break
+        (work / test_rel).unlink(missing_ok=True)
+        for name, text in original.items():
+            safe_write(work, name, text)
+        report += [f"\n## {n}. {title}", f"Severity (model estimate): {h.get('severity')}", f"Result: {status}",
+                   f"Invariant: {h.get('invariant')}", f"Path: {h.get('path')}", f"Evidence: {h.get('evidence')}"]
+        if verdict:
+            report.append("Skeptic: " + verdict)
+        if status.startswith("reproduced"):
+            (run / f"hunt_{n}.rs").write_text(test)
+        if patch:
+            (run / f"fix_{n}.patch").write_text(patch)
+            report.append(f"Patch: fix_{n}.patch")
+        with lessons_file.open("a") as f:
+            f.write(json.dumps({"title": title, "result": status}) + "\n")
+        (run / "report.md").write_text("\n".join(report))
+
+    (run / "report.md").write_text("\n".join(report + ([] if hyps else ["\nNo hypotheses."])))
+    print(f"Done. {calls} model calls. Report: {run.relative_to(ROOT)}/report.md")
+
+if __name__ == "__main__":
+    main()
