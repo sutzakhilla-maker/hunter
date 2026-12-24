@@ -1,0 +1,142 @@
+"""Hunter research tools: web discovery, page extraction and authorised repo intake.
+
+Keys are read only from the process environment. Search results and scraped pages
+are untrusted research data; they are never executed.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TIMEOUT = 45
+
+
+def request_json(url, *, method="GET", headers=None, payload=None):
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:1200]
+        raise RuntimeError(f"API returned HTTP {exc.code}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Network request failed: {exc.reason}") from exc
+
+
+def brave_search(query, limit):
+    key = os.getenv("BRAVE_SEARCH_API_KEY")
+    if not key:
+        return []
+    url = "https://api.search.brave.com/res/v1/web/search?" + urllib.parse.urlencode(
+        {"q": query, "count": min(max(limit, 1), 20), "safesearch": "moderate"}
+    )
+    data = request_json(url, headers={"Accept": "application/json", "X-Subscription-Token": key})
+    rows = data.get("web", {}).get("results", [])
+    return [{"provider": "brave", "title": x.get("title", ""), "url": x.get("url", ""),
+             "description": x.get("description", "")} for x in rows]
+
+
+def firecrawl_search(query, limit):
+    key = os.getenv("FIRECRAWL_API_KEY")
+    if not key:
+        return []
+    data = request_json("https://api.firecrawl.dev/v1/search", method="POST",
+                        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+                        payload={"query": query, "limit": min(max(limit, 1), 20)})
+    rows = data.get("data", []) or data.get("results", [])
+    out = []
+    for x in rows:
+        out.append({"provider": "firecrawl", "title": x.get("title", ""),
+                    "url": x.get("url", ""), "description": x.get("description", "")})
+    return out
+
+
+def scrape(url):
+    key = os.getenv("FIRECRAWL_API_KEY")
+    if not key:
+        raise RuntimeError("Set FIRECRAWL_API_KEY to use Firecrawl scrape.")
+    data = request_json("https://api.firecrawl.dev/v1/scrape", method="POST",
+                        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+                        payload={"url": url, "formats": ["markdown"], "onlyMainContent": True})
+    page = data.get("data", data)
+    print(page.get("markdown") or page.get("content") or json.dumps(page, indent=2))
+
+
+def search(query, limit):
+    if not os.getenv("FIRECRAWL_API_KEY") and not os.getenv("BRAVE_SEARCH_API_KEY"):
+        raise RuntimeError("Set FIRECRAWL_API_KEY and/or BRAVE_SEARCH_API_KEY.")
+    results, errors = [], []
+    for provider in (firecrawl_search, brave_search):
+        try:
+            results.extend(provider(query, limit))
+        except RuntimeError as exc:
+            errors.append(str(exc))
+    # De-duplicate by URL while preserving provider provenance.
+    seen, unique = set(), []
+    for row in results:
+        url = row.get("url", "")
+        if url and url not in seen:
+            seen.add(url)
+            unique.append(row)
+    print(json.dumps({"query": query, "results": unique, "provider_errors": errors}, indent=2))
+    if not unique and errors:
+        raise RuntimeError("No search results. " + " | ".join(errors))
+
+
+def prepare(repo_url, name):
+    if not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", repo_url):
+        raise RuntimeError("Only a direct https://github.com/OWNER/REPO URL is accepted.")
+    if not name or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
+        raise RuntimeError("Target name must contain only letters, numbers, _ or - (max 48).")
+    targets = ROOT / "targets"
+    target = targets / name
+    if target.exists():
+        raise RuntimeError(f"{target.relative_to(ROOT)} already exists; refusing to overwrite it.")
+    targets.mkdir(exist_ok=True)
+    subprocess.run(["git", "clone", "--depth", "1", repo_url, str(target)], check=True)
+    scope_path = ROOT / "scope.json"
+    scope = json.loads(scope_path.read_text()) if scope_path.exists() else {"targets": []}
+    rel = str(target.relative_to(ROOT))
+    if any(x.get("path") == rel for x in scope.get("targets", [])):
+        raise RuntimeError("Target is already listed in scope.json.")
+    scope.setdefault("targets", []).append({"path": rel, "authorisation": "user-confirmed"})
+    scope_path.write_text(json.dumps(scope, indent=2) + "\n")
+    print(f"Cloned to {rel} and added to scope.json.")
+    print("Next: docker build -t hunter-sandbox engine")
+    print(f"Then: python3 engine/hunt.py {rel} \"Audit value-moving instructions and authority checks.\"")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Hunter web research and authorised repository intake")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("search", help="Search with Firecrawl and Brave")
+    p.add_argument("query")
+    p.add_argument("--limit", type=int, default=10)
+    p = sub.add_parser("scrape", help="Extract a page as Markdown using Firecrawl")
+    p.add_argument("url")
+    p = sub.add_parser("prepare", help="Clone a repository you are authorised to test and add it to scope.json")
+    p.add_argument("github_url")
+    p.add_argument("--name", required=True)
+    args = parser.parse_args()
+    if args.command == "search":
+        search(args.query, args.limit)
+    elif args.command == "scrape":
+        scrape(args.url)
+    else:
+        prepare(args.github_url, args.name)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, subprocess.CalledProcessError, OSError, ValueError) as exc:
+        print("Hunter research error:", exc, file=sys.stderr)
+        raise SystemExit(1)
