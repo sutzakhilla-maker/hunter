@@ -59,6 +59,21 @@ def firecrawl_search(query, limit):
     return out
 
 
+def github_search(query, limit):
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    token = os.getenv("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    url = "https://api.github.com/search/repositories?" + urllib.parse.urlencode(
+        {"q": query, "sort": "stars", "order": "desc", "per_page": min(max(limit, 1), 20)}
+    )
+    data = request_json(url, headers=headers)
+    return [{"provider": "github", "title": x.get("full_name", ""),
+             "url": x.get("html_url", ""), "description": x.get("description") or "",
+             "stars": x.get("stargazers_count", 0), "language": x.get("language")}
+            for x in data.get("items", [])]
+
+
 def scrape(url):
     key = os.getenv("FIRECRAWL_API_KEY")
     if not key:
@@ -74,7 +89,7 @@ def search(query, limit):
     if not os.getenv("FIRECRAWL_API_KEY") and not os.getenv("BRAVE_SEARCH_API_KEY"):
         raise RuntimeError("Set FIRECRAWL_API_KEY and/or BRAVE_SEARCH_API_KEY.")
     results, errors = [], []
-    for provider in (firecrawl_search, brave_search):
+    for provider in (firecrawl_search, brave_search, github_search):
         try:
             results.extend(provider(query, limit))
         except RuntimeError as exc:
