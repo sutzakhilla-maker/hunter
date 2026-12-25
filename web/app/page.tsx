@@ -219,7 +219,6 @@ export default function Home() {
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
         {recoveryCodes.length > 0 ? <div className="muted"><h3>Save your recovery codes</h3><p>Each code works once if you lose access to Google Authenticator. Store them somewhere private. They will not be shown again.</p><div className="recoveryGrid">{recoveryCodes.map(v => <code key={v}>{v}</code>)}</div><button onClick={() => { setRecoveryCodes([]); setUnlocked(true); }}>I have saved these codes</button></div> : stage === "password" ? <>
-          <p className="muted">Enter your workspace password. Two-factor authentication is required for sign-in.</p>
           <form onSubmit={login}>
             <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Workspace password" autoComplete="current-password" required />
             <button disabled={busy || !password}>{busy ? "Checking…" : "Continue →"}</button>
@@ -244,7 +243,6 @@ export default function Home() {
           {stage === "recovery" && <button className="lock" type="button" onClick={() => { setStage("totp"); setCode(""); }}>Back to authenticator code</button>}
         </>}
         {error && <p className="error">{error}</p>}
-        <p className="tiny">Your authenticator secret is encrypted at rest. Never share your setup key or verification codes.</p>
       </div>
     </main>
   );
