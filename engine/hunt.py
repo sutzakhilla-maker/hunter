@@ -66,10 +66,11 @@ def main():
     manifests = sorted(target.glob("programs/*/Cargo.toml"))
     if os.getenv("PROGRAM"):
         manifests = [m for m in manifests if m.parent.name == os.environ["PROGRAM"]]
-    if not manifests:
-        raise SystemExit("No programs/*/Cargo.toml found.")
-    if not is_anchor(manifests[0]):
-        raise SystemExit("Not an Anchor program. This engine audits Solana/Anchor only.")
+    if not manifests or not any(is_anchor(m) for m in manifests):
+        print("No Anchor program detected; routing to the general defensive source-review adapter.")
+        result = subprocess.run([sys.executable, "engine/general_audit.py", sys.argv[1], instruction], cwd=ROOT)
+        raise SystemExit(result.returncode)
+    manifests = [m for m in manifests if is_anchor(m)]
 
     started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     run = ROOT / "runs" / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])
