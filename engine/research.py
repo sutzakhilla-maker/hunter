@@ -113,7 +113,7 @@ def discover(topic, ecosystem, limit):
     if ecosystem != "all" and ecosystem not in known:
         raise RuntimeError("Unknown ecosystem. Use all or one of: " + ", ".join(known))
     results, errors = [], []
-    web = f"{topic} {'blockchain' if ecosystem == 'all' else known[ecosystem]} protocol bug bounty"
+    web = f"{topic} official security bug bounty scope documentation API GitHub"
     calls = [(ecosystem, brave_search, web), (ecosystem, firecrawl_search, web)]
     calls += [(n, github_search, f"{topic} {known[n]}") for n in (known if ecosystem == "all" else [ecosystem])]
     for name, provider, query in calls:
@@ -122,7 +122,7 @@ def discover(topic, ecosystem, limit):
         except RuntimeError as exc:
             errors.append(f"{name}: {exc}")
     print(json.dumps({"topic": topic, "results": results, "provider_errors": errors,
-                      "note": "Only Solana/Anchor code is auditable. Check authorisation before cloning."}, indent=2))
+                      "note": "Passive discovery only. Public results are leads, not permission to test or proof of a vulnerability. Check official scope before active testing. The current execution adapter is limited to Solana/Anchor."}, indent=2))
 
 
 def prepare(repo_url, name, basis, policy_url):
