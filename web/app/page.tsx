@@ -40,7 +40,7 @@ export default function Home() {
         <div className="mark">H<span>/</span></div>
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
-        <p className="muted">Enter your workspace password to access the DeepSeek-powered assistant.</p>
+        <p className="muted">Sign in to your private security research workspace.</p>
         <form onSubmit={e => { e.preventDefault(); if (password.trim()) setUnlocked(true); }}>
           <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Workspace password" autoComplete="current-password" required />
           <button type="submit">Enter workspace <span>→</span></button>
@@ -67,17 +67,17 @@ export default function Home() {
           {messages.length === 0 ? <div className="welcome">
             <div className="orb">H<span>/</span></div>
             <p className="eyebrow">AUTONOMOUS SECURITY RESEARCH</p>
-            <h2>Think like an attacker.<br/><span>Prove it with evidence.</span></h2>
-            <p className="muted intro">Give Hunter a task, discuss an audit, or ask it to reason through a code path. The chat is connected to DeepSeek; type /help for protocol search and audit jobs.</p>
+            <h2>Find weaknesses.<br/><span>Prove them with evidence.</span></h2>
+            <p className="muted intro">Ask Hunter to audit a codebase, investigate an exchange, review an API, or research a protocol. Use natural language; Hunter begins with public-source research and identifies the safest appropriate analysis method.</p>
             <div className="suggestions">
-              {["/help","/find lending protocols","Design a safe test for an unauthorized withdrawal path"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
+              {["Audit Binance and review its public security scope","Audit this repository for authentication and authorization flaws","Research the OKX API security documentation"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
             </div>
           </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
           <form className="composer" onSubmit={send}>
-            <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter... (Enter to send, Shift + Enter for newline)" rows={2}/>
+            <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Ask Hunter to audit, research or investigate... (Enter to send)" rows={2}/>
             <div className="composeFoot"><span>Authorized targets only · No live exploitation</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
           </form>
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
