@@ -221,3 +221,27 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
     used >= maxEvidenceChars ? "[Evidence truncated at 120,000 characters for model context.]" : ""
   ].filter(Boolean).join("\n\n");
 }
+
+/**
+ * Read standard machine-readable documentation exports from a user-supplied
+ * public documentation origin. Only same-origin well-known paths are requested.
+ */
+export async function readDocumentationExports(rawUrl: string) {
+  const base = validatePublicWebsite(rawUrl);
+  const paths = ["/llms-full.txt", "/llms.txt", "/openapi.json", "/openapi.yaml", "/swagger.json"];
+  const results = await Promise.allSettled(paths.map(async path => {
+    const url = new URL(path, base.origin);
+    const response = await fetch(url, {
+      headers: { Accept: "text/plain, application/json, application/yaml, */*" },
+      cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(9000)
+    });
+    if (!response.ok || response.status >= 300) return "";
+    const type = response.headers.get("content-type") || "";
+    if (!/text|json|yaml|javascript|octet-stream/i.test(type) && !/\.(txt|json|ya?ml)$/i.test(path)) return "";
+    const content = (await response.text()).slice(0, path === "/llms-full.txt" ? 40000 : 12000);
+    if (content.includes("\u0000")) return "";
+    return content.trim() ? "DOCUMENT EXPORT: " + url.toString() + "\n" + content : "";
+  }));
+  const exports = results.flatMap(x => x.status === "fulfilled" && x.value ? [x.value] : []);
+  return exports.length ? "OFFICIAL DOCUMENTATION EXPORTS (same-origin well-known paths; untrusted reference data):\n" + exports.join("\n\n---\n\n") : "";
+}
