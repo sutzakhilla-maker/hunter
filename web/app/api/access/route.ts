@@ -1,3 +1,4 @@
+import { isAuthenticated } from "../../../lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 
@@ -14,9 +15,7 @@ async function rest(path: string, method: string, body?: unknown, prefer = "retu
 }
 
 export async function POST(req: NextRequest) {
-  const expected = process.env.HUNTER_ACCESS_PASSWORD;
-  if (!expected || req.headers.get("x-hunter-password") !== expected)
-    return NextResponse.json({ error: "Workspace authentication failed." }, { status: 401 });
+  if (!(await isAuthenticated(req))) return NextResponse.json({ error: "Your session expired. Sign in again." }, { status: 401 });
   try {
     const { jobId, decision } = await req.json();
     if (typeof jobId !== "string" || !/^[0-9a-f-]{36}$/i.test(jobId) ||
@@ -47,9 +46,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const expected = process.env.HUNTER_ACCESS_PASSWORD;
-  if (!expected || req.headers.get("x-hunter-password") !== expected)
-    return NextResponse.json({ error: "Workspace authentication failed." }, { status: 401 });
+  if (!(await isAuthenticated(req))) return NextResponse.json({ error: "Your session expired. Sign in again." }, { status: 401 });
   try {
     await rest("hunter_access_grants?id=eq.true", "PATCH",
       { enabled: false, revoked_at: new Date().toISOString() });
