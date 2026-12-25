@@ -180,6 +180,8 @@ export async function isTrustedDevice() {
 }
 export async function trustCurrentDevice(label: string) {
   const token = randomBytes(32).toString("base64url"), jar = await cookies();
+  const previous = jar.get(DEVICE_COOKIE)?.value;
+  if (previous) await tableDb("hunter_trusted_devices", "PATCH", `?token_hash=eq.${tokenHash(previous)}&revoked_at=is.null`, { revoked_at: new Date().toISOString() });
   await tableDb("hunter_trusted_devices", "POST", "", {
     token_hash: tokenHash(token),
     label: (label || "Trusted browser").slice(0, 100),
