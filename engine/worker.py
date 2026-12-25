@@ -76,6 +76,15 @@ def run_job(job, on_progress=None):
             except (OSError, ValueError) as exc:
                 print("Progress update failed:", exc)
 
+    openhands_match = re.search(r"\bopenhands\s*:\s*(.{1,4000})", instruction, re.I | re.S)
+    if openhands_match:
+        try:
+            from openhands_runner import run_openhands
+            result = run_openhands(target, openhands_match.group(1).strip(), on_step)
+            return "done", with_activity(result, steps)
+        except Exception as exc:
+            return "failed", with_activity("OpenHands execution failed: " + str(exc), steps)
+
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
                                      on_step, 4*3600)
     if timed_out:

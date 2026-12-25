@@ -50,6 +50,26 @@ docker build -t hunter-sandbox engine
 python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
 ```
 
+## OpenHands coding tasks from Hunter
+
+OpenHands is integrated into the existing Codespaces worker through the official Software Agent SDK and its DockerWorkspace backend. It runs in a disposable Docker workspace, receives a filtered snapshot of an already-authorised `targets/NAME` directory, and returns a patch under `runs/`. It does not modify the original target, push commits, deploy, or receive Hunter's GitHub/Supabase credentials.
+
+Install the SDK in the Codespace:
+
+```bash
+python3 -m pip install -r engine/requirements-openhands.txt
+```
+
+The Codespace Docker engine must be available. The worker still requires the existing Codespaces secrets and the OpenHands model uses `DEEPSEEK_API_KEY`. Optional settings: `OPENHANDS_MODEL`, `OPENHANDS_BASE_URL`, and `OPENHANDS_SERVER_IMAGE`.
+
+After preparing an authorised target and starting `python3 engine/worker.py`, request a task in Hunter chat using this format:
+
+```
+Run a local audit on target demo using OpenHands: inspect the withdrawal flow, add regression tests for access-control edge cases, and report any changes.
+```
+
+Hunter's existing **Allow once / Allow always / Decline** approval remains in force. The worker checks `scope.json` before dispatch. OpenHands is a coding executor, not a replacement for Hunter's security auditor; Hunter must independently review the returned patch before anyone applies it.
+
 ## Audit from the web chat
 
 1. Run `supabase/migrations/20261225080000_create_hunter_jobs.sql` once in the Supabase SQL editor.
