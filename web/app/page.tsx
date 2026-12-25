@@ -27,7 +27,13 @@ export default function Home() {
   const [error, setError] = useState("");
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const [accessMode, setAccessMode] = useState<"denied" | "always">("denied");
-  const [accessBusy, setAccessBusy] = useState(false);\n  const [conversationId, setConversationId] = useState<string | null>(null);\n  const [conversations, setConversations] = useState<Conversation[]>([]);\n  const [showMemories, setShowMemories] = useState(false);\n  const [memories, setMemories] = useState<Memory[]>([]);\n  const [memorySettings, setMemorySettings] = useState({ enabled: true, auto_save: true });\n  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [accessBusy, setAccessBusy] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [showMemories, setShowMemories] = useState(false);
+  const [memories, setMemories] = useState<Memory[]>([]);
+  const [memorySettings, setMemorySettings] = useState({ enabled: true, auto_save: true });
+  const [memoryBusy, setMemoryBusy] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth", { cache: "no-store" }).then(r => r.json()).then(d => setUnlocked(!!d.authenticated)).catch(() => {});
@@ -35,6 +41,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!unlocked) return;
+    refreshConversations();
     fetch("/api/codespace-access", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.mode === "always" || d.mode === "denied") setAccessMode(d.mode); }).catch(() => {});
   }, [unlocked]);
 
@@ -165,7 +172,9 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
-      setMessages([...next, { role: "assistant", content: data.reply }]);\n      if (typeof data.conversationId === "string") setConversationId(data.conversationId);\n      if (!isCommand) refreshConversations();
+      setMessages([...next, { role: "assistant", content: data.reply }]);
+      if (typeof data.conversationId === "string") setConversationId(data.conversationId);
+      if (!isCommand) refreshConversations();
       if (data.approvalRequest && typeof data.approvalRequest.id === "string") setApproval(data.approvalRequest as ApprovalRequest);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
@@ -214,7 +223,10 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><div className="brandIcon">H<span>/</span></div><div><b>HUNTER</b><small>SECURITY INTELLIGENCE</small></div></div>
         <button className="newChat" onClick={() => newConversation()}>＋ <span>New conversation</span></button>
-        <div className="sideLabel">WORKSPACE</div>\n        <button className="memoryNav" onClick={() => openMemoryManager()} disabled={memoryBusy}>◈ <span>Memory Manager</span></button>\n        <div className="sideLabel historyLabel">RECENT CONVERSATIONS</div>\n        <div className="conversationList">{conversations.map(item => <div className={"conversationItem" + (conversationId === item.id ? " selected" : "")} key={item.id}><button onClick={() => openConversation(item.id)} title={item.title}>{item.title}</button><button className="deleteConversation" onClick={() => deleteConversation(item.id)} aria-label="Delete conversation">×</button></div>)}</div>
+        <div className="sideLabel">WORKSPACE</div>
+        <button className="memoryNav" onClick={() => openMemoryManager()} disabled={memoryBusy}>◈ <span>Memory Manager</span></button>
+        <div className="sideLabel historyLabel">RECENT CONVERSATIONS</div>
+        <div className="conversationList">{conversations.map(item => <div className={"conversationItem" + (conversationId === item.id ? " selected" : "")} key={item.id}><button onClick={() => openConversation(item.id)} title={item.title}>{item.title}</button><button className="deleteConversation" onClick={() => deleteConversation(item.id)} aria-label="Delete conversation">×</button></div>)}</div>
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
         <div className="sideItem mutedItem">▤ <span>Findings</span><em>Coming next</em></div>
