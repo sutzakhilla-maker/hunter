@@ -126,7 +126,7 @@ export default function Home() {
             <p>Keep this key private. Enter the current 6-digit code below to finish setup.</p>
           </div> : <p className="muted">Open Google Authenticator and enter the current 6-digit Hunter code.</p>}
           <form onSubmit={login}>
-            <input inputMode={stage === "recovery" ? "text" : "numeric"} autoComplete="one-time-code" maxLength={stage === "recovery" ? 19 : 6} value={code} onChange={e => setCode(stage === "recovery" ? e.target.value.toUpperCase().slice(0, 19) : e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={stage === "recovery" ? "Recovery code" : "6-digit authenticator code"} required />
+            <input inputMode={stage === "recovery" ? "text" : "numeric"} autoComplete="one-time-code" maxLength={stage === "recovery" ? 39 : 6} value={code} onChange={e => setCode(stage === "recovery" ? e.target.value.toUpperCase().slice(0, 19) : e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={stage === "recovery" ? "Recovery code" : "6-digit authenticator code"} required />
             <button disabled={busy || (stage !== "recovery" && code.length !== 6) || (stage === "recovery" && code.length < 8)}>{busy ? "Verifying…" : stage === "setup" ? "Enable 2FA" : "Verify and sign in"}</button>
           </form>
           {stage === "setup" && <p className="tiny">Google Authenticator-compatible TOTP · 30-second codes</p>}
