@@ -229,7 +229,7 @@ export default function Home() {
         <div className="conversationList">{conversations.map(item => <div className={"conversationItem" + (conversationId === item.id ? " selected" : "")} key={item.id}><button onClick={() => openConversation(item.id)} title={item.title}>{item.title}</button><button className="deleteConversation" onClick={() => deleteConversation(item.id)} aria-label="Delete conversation">×</button></div>)}</div>
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
-        <div className="sideItem mutedItem">▤ <span>Findings</span><em>Coming next</em></div>
+        <div className="sideItem mutedItem"><img className="folderAsset" src="/hunter-ui-assets/images/05-report-folder.jpg" alt="" /><span>Findings</span><em>Coming next</em></div>
         <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
       <section className="main">
@@ -243,7 +243,7 @@ export default function Home() {
             <div className="suggestions">
               {["Audit Binance","Research OKX security","Review this repository for vulnerabilities"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
             </div>
-          </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
+          </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className={m.role === "user" ? "avatar userAvatar" : "avatar agentAvatar"}>{m.role === "user" ? "YOU" : <><img className="agentShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="agentBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></>}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant thinking"><div className="avatar agentAvatar"><img className="agentShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="agentBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing"><span className="typingLabel">Thinking</span><span className="typingAsset" aria-label="Hunter is typing"><i/><i/><i/></span></p></div></article>}</div>}
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
