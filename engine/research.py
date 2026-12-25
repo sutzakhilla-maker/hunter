@@ -51,10 +51,10 @@ def firecrawl_search(query, limit):
     key = os.getenv("FIRECRAWL_API_KEY")
     if not key:
         return []
-    data = request_json("https://api.firecrawl.dev/v1/search", method="POST",
+    data = request_json("https://api.firecrawl.dev/v2/search", method="POST",
                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
                         payload={"query": query, "limit": min(max(limit, 1), 20)})
-    rows = data.get("data", []) or data.get("results", [])
+    rows = data.get("data", {}).get("web", [])
     out = []
     for x in rows:
         out.append({"provider": "firecrawl", "title": x.get("title", ""),
@@ -81,7 +81,7 @@ def scrape(url):
     key = os.getenv("FIRECRAWL_API_KEY")
     if not key:
         raise RuntimeError("Set FIRECRAWL_API_KEY to use Firecrawl scrape.")
-    data = request_json("https://api.firecrawl.dev/v1/scrape", method="POST",
+    data = request_json("https://api.firecrawl.dev/v2/scrape", method="POST",
                         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
                         payload={"url": url, "formats": ["markdown"], "onlyMainContent": True})
     page = data.get("data", data)
