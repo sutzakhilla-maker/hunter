@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     const lastUser = [...messages].reverse().find(m => m.role === "user")?.content || "";
     // Natural-language local audit requests must name an already prepared target explicitly.
     // Merely naming a company/protocol continues to trigger passive research only.
-    const localAudit = lastUser.match(/\\b(?:run|start|perform)\\s+(?:a\\s+)?(?:local\\s+)?audit\\s+(?:on|of)\\s+(?:the\\s+)?target\\s+([A-Za-z0-9_-]{1,48})\\b/i);
+    const localAudit = lastUser.match(/\b(?:run|start|perform)\s+(?:a\s+)?(?:local\s+)?audit\s+(?:on|of)\s+(?:the\s+)?target\s+([A-Za-z0-9_-]{1,48})\b/i);
     if (localAudit) {
       const target = localAudit[1];
       const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
