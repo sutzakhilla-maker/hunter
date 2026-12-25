@@ -67,10 +67,10 @@ export default function Home() {
           {messages.length === 0 ? <div className="welcome">
             <div className="orb">H<span>/</span></div>
             <p className="eyebrow">AUTONOMOUS SECURITY RESEARCH</p>
-            <h2>Think like an attacker.<br/><span>Prove it with evidence.</span></h2>
-            <p className="muted intro">Give Hunter a task, discuss an audit, or ask it to reason through a code path. The chat is connected to DeepSeek; type /help for protocol search and audit jobs.</p>
+            <h2>Hunt for weaknesses.<br/><span>Prove them with evidence.</span></h2>
+            <p className="muted intro">Tell Hunter what to investigate in plain language. Try “Audit Binance”, “Research OKX security”, or ask it to review a repository. Public research starts without live testing; active tests require authorization.</p>
             <div className="suggestions">
-              {["/help","/find lending protocols","Design a safe test for an unauthorized withdrawal path"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
+              {["Audit Binance","Research OKX security","Review this repository for vulnerabilities"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
             </div>
           </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
         </div>
@@ -78,7 +78,7 @@ export default function Home() {
           {error && <div className="error">{error}</div>}
           <form className="composer" onSubmit={send}>
             <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter... (Enter to send, Shift + Enter for newline)" rows={2}/>
-            <div className="composeFoot"><span>Authorized targets only · No live exploitation</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
+            <div className="composeFoot"><span>Defensive research · Authorized testing only</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
           </form>
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
