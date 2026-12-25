@@ -166,10 +166,10 @@ async function handle(req: NextRequest, emit: Emit) {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.HUNTER_CHAT_MODEL || "deepseek-flash",
+        model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro",
         messages: [{ role: "system", content: SYSTEM + (context ? "\n\n" + context : "") }, ...messages],
         temperature: 0.2,
-        max_tokens: wantsDetail ? 2000 : 700
+        max_tokens: wantsDetail ? 6000 : 1200
       }),
       signal: AbortSignal.timeout(55000)
     });
