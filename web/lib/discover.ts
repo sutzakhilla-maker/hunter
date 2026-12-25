@@ -27,10 +27,10 @@ async function brave(q: string, name: string): Promise<Hit[]> {
 async function firecrawl(q: string, name: string): Promise<Hit[]> {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) return [];
-  const d = await get("https://api.firecrawl.dev/v1/search", { method: "POST",
+  const d = await get("https://api.firecrawl.dev/v2/search", { method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ query: q, limit: 5 }) });
-  return (d.data || []).map((x: any) => ({ ecosystem: name, title: x.title, url: x.url }));
+  return (d.data?.web || []).map((x: any) => ({ ecosystem: name, title: x.title, url: x.url }));
 }
 
 export async function discover(topic: string, where: string) {
