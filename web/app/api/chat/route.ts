@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { inspectWebsite, researchTarget } from "../../../lib/discover";
+import { inspectWebsite, readDocumentationExports, researchTarget } from "../../../lib/discover";
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
 import { extractAndSaveMemories, saveExchange, searchMemories } from "../../../lib/memory";
@@ -133,6 +133,10 @@ async function handle(req: NextRequest, emit: Emit) {
           websiteContext = `Website crawl failed: ${crawlError}. Brave fallback also failed: ${fallbackError instanceof Error ? fallbackError.message : "unknown error"}.`;
         }
       }
+      try {
+        const exports = await readDocumentationExports(suppliedUrl);
+        if (exports) websiteContext += "\n\n" + exports;
+      } catch { /* Optional documentation exports must not block the website crawl. */ }
     }
     const auditIntent = lastUser.match(/^\s*(?:please\s+)?(?:audit|assess|research|investigate|review)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:\s+(?:for|security|protocol|exchange|company|project))?\s*[?.!]?\s*$/i)
       || lastUser.match(/^\s*(?:find vulnerabilities in|look for vulnerabilities in)\s+(.{2,60}?)\s*[?.!]?\s*$/i);
