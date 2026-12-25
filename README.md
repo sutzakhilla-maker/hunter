@@ -23,7 +23,7 @@ The TOTP seed is encrypted at rest in Supabase using a key derived from `HUNTER_
 
 ## Conversation history and memory
 
-Apply `supabase/migrations/20261225180000_add_hunter_memory.sql` to the Hunter Supabase project after the existing Hunter migrations. This adds persistent conversations, messages, long-term memories, and memory settings. The web chat saves completed exchanges, restores previous conversations, and retrieves relevant active memories for new replies.
+Apply `supabase/migrations/20261225094710_add_hunter_memory.sql` to the Hunter Supabase project after the existing Hunter migrations. This adds persistent conversations, messages, long-term memories, and memory settings. The web chat saves completed exchanges, restores previous conversations, and retrieves relevant active memories for new replies.
 
 Open **Memory Manager** in the workspace to review and edit saved memories, disable memory retrieval, disable automatic saving, or delete individual/all memories. Memory is scoped to the private single-owner Hunter workspace and is accessed only by authenticated server routes. Hunter's automatic extractor is instructed not to save credentials, secrets, or sensitive personal information; review saved items regularly. Supabase remains the source of truth; Upstash is not required for this first implementation.
 
