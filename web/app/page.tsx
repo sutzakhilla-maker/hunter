@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 
 type Message = { role: "user" | "assistant"; content: string };
 type AuthStage = "password" | "setup" | "totp";
+type ApprovalRequest = { id: string; target: string; instruction: string };
 
 export default function Home() {
   const [unlocked, setUnlocked] = useState(false);
@@ -15,10 +16,18 @@ export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
+  const [accessMode, setAccessMode] = useState<"denied" | "always">("denied");
+  const [accessBusy, setAccessBusy] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth", { cache: "no-store" }).then(r => r.json()).then(d => setUnlocked(!!d.authenticated)).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    fetch("/api/codespace-access", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.mode === "always" || d.mode === "denied") setAccessMode(d.mode); }).catch(() => {});
+  }, [unlocked]);
 
   async function auth(action: string, extra: Record<string, string> = {}) {
     const res = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...extra }) });
@@ -41,6 +50,17 @@ export default function Home() {
     } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
     finally { setBusy(false); }
   }
+  async function decideAccess(action: "allow-once" | "allow-always" | "decline" | "revoke") {
+    setAccessBusy(true); setError("");
+    try {
+      const res = await fetch("/api/codespace-access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, jobId: approval?.id }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not update Codespace permission.");
+      if (data.mode === "always" || data.mode === "denied") setAccessMode(data.mode);
+      if (action !== "revoke") { setApproval(null); setMessages(old => [...old, { role: "assistant", content: action === "decline" ? "Codespace access declined. The job was blocked." : action === "allow-once" ? "One-time permission granted for this job." : "Persistent Codespace access enabled. You can revoke it from the workspace header." }]); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Permission update failed."); }
+    finally { setAccessBusy(false); }
+  }
   async function logout() {
     try { await auth("logout"); } finally { setUnlocked(false); setStage("password"); setMessages([]); }
   }
@@ -59,6 +79,7 @@ export default function Home() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
       setMessages([...next, { role: "assistant", content: data.reply }]);
+      if (data.approvalRequest && typeof data.approvalRequest.id === "string") setApproval(data.approvalRequest as ApprovalRequest);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setMessages(next);
@@ -110,7 +131,7 @@ export default function Home() {
         <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
       <section className="main">
-        <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><span className="model">MODEL · DEEPSEEK API</span></header>
+        <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
           {messages.length === 0 ? <div className="welcome">
             <div className="orb">H<span>/</span></div>
@@ -131,6 +152,7 @@ export default function Home() {
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
       </section>
+      {approval && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true" aria-labelledby="approvalTitle"><p className="eyebrow">PRIVILEGED RESOURCE REQUEST</p><h2 id="approvalTitle">Allow Codespace access?</h2><p className="muted">Hunter is asking to use your Codespace to run this local audit. Public research does not need this permission.</p><div className="approvalTarget"><b>Target</b><span>targets/{approval.target}</span><b>Instruction</b><span>{approval.instruction}</span></div><div className="approvalButtons"><button onClick={() => decideAccess("allow-once")} disabled={accessBusy}>Allow once</button><button onClick={() => decideAccess("allow-always")} disabled={accessBusy}>Allow always</button><button className="decline" onClick={() => decideAccess("decline")} disabled={accessBusy}>Decline</button></div><p className="tiny">Allow once applies only to this job. Allow always persists until you revoke it.</p></section></div>}
     </main>
   );
 }
