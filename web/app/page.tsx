@@ -34,7 +34,7 @@ export default function Home() {
     } finally { setBusy(false); }
   }
 
-  async function decideAccess(decision: "once" | "always" | "decline") {\n    if (!approval || approvalBusy) return;\n    setApprovalBusy(true); setError("");\n    try {\n      const res = await fetch("/api/access", { method: "POST", headers: { "Content-Type": "application/json", "x-hunter-password": password }, body: JSON.stringify({ jobId: approval.id, decision }) });\n      const data = await res.json();\n      if (!res.ok) throw new Error(data.error || "Approval failed.");\n      setMessages(prev => [...prev, { role: "assistant", content: data.message }]);\n      setApproval(null);\n    } catch (e) { setError(e instanceof Error ? e.message : "Approval failed."); }\n    finally { setApprovalBusy(false); }\n  }\n\n  if (!unlocked) return (
+  async function revokePersistentAccess() {\n    try {\n      const res = await fetch("/api/access", { method: "DELETE", headers: { "x-hunter-password": password } });\n      const data = await res.json(); if (!res.ok) throw new Error(data.error || "Could not revoke access.");\n      setMessages(prev => [...prev, { role: "assistant", content: data.message }]);\n    } catch (e) { setError(e instanceof Error ? e.message : "Could not revoke access."); }\n  }\n\n  async function decideAccess(decision: "once" | "always" | "decline") {\n    if (!approval || approvalBusy) return;\n    setApprovalBusy(true); setError("");\n    try {\n      const res = await fetch("/api/access", { method: "POST", headers: { "Content-Type": "application/json", "x-hunter-password": password }, body: JSON.stringify({ jobId: approval.id, decision }) });\n      const data = await res.json();\n      if (!res.ok) throw new Error(data.error || "Approval failed.");\n      setMessages(prev => [...prev, { role: "assistant", content: data.message }]);\n      setApproval(null);\n    } catch (e) { setError(e instanceof Error ? e.message : "Approval failed."); }\n    finally { setApprovalBusy(false); }\n  }\n\n  if (!unlocked) return (
     <main className="gate">
       <div className="gateCard">
         <div className="mark">H<span>/</span></div>
@@ -59,7 +59,7 @@ export default function Home() {
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
         <div className="sideItem mutedItem">▤ <span>Findings</span><em>Coming next</em></div>
-        <div className="sideBottom"><div className="online"><i/> API connection configured at deploy</div><button className="lock" onClick={() => { setUnlocked(false); setPassword(""); }}>Lock workspace</button></div>
+        <div className="sideBottom"><div className="online"><i/> API connection configured at deploy</div><button className="lock" onClick={revokePersistentAccess}>Revoke persistent Codespace access</button><button className="lock" onClick={() => { setUnlocked(false); setPassword(""); }}>Lock workspace</button></div>
       </aside>
       <section className="main">
         <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><span className="model">MODEL · DEEPSEEK API</span></header>
