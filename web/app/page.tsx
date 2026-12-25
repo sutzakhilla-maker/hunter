@@ -3,7 +3,10 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { AgentAvatar, JobActivity, TypingDots, readReply, useJobs } from "./activity";
+import { HunterGhost } from "./ghost";
 import "./chat.css";
+import "./ghost.css";
+import "./mobile.css";
 
 type Message = { role: "user" | "assistant"; content: string };
 type AuthStage = "password" | "setup" | "totp" | "recovery";
@@ -42,6 +45,10 @@ export default function Home() {
   const { jobs, track, stale } = useJobs(unlocked);
   const endRef = useRef<HTMLDivElement>(null);
   const lastJob = jobs[jobs.length - 1];
+  const closeDrawerOnPhone = () => { if (window.matchMedia("(max-width: 700px)").matches) setSidebarOpen(false); };
+
+  // Phones start with the history drawer closed so it does not cover the chat.
+  useEffect(() => { closeDrawerOnPhone(); }, []);
 
   useEffect(() => {
     if (messages.length) endRef.current?.scrollIntoView({ block: "nearest" });
@@ -73,7 +80,7 @@ export default function Home() {
       const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "New conversation" }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not create conversation.");
-      setConversationId(data.conversation.id); setMessages([]); setDraft(""); await refreshConversations();
+      setConversationId(data.conversation.id); setMessages([]); setDraft(""); closeDrawerOnPhone(); await refreshConversations();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not create conversation."); }
   }
   async function openConversation(id: string) {
@@ -82,7 +89,7 @@ export default function Home() {
       const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not open conversation.");
-      setConversationId(id); setMessages((data.messages || []).map((m: Message) => ({ role: m.role, content: m.content })));
+      closeDrawerOnPhone(); setConversationId(id); setMessages((data.messages || []).map((m: Message) => ({ role: m.role, content: m.content })));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not open conversation."); }
   }
   async function openMemoryManager() {
@@ -91,7 +98,7 @@ export default function Home() {
       const res = await fetch("/api/memories", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not load memory.");
-      setMemories(data.memories || []); setMemorySettings(data.settings || { enabled: true, auto_save: true }); setMemoryCollapsed(false); setShowMemories(true);
+      setMemories(data.memories || []); setMemorySettings(data.settings || { enabled: true, auto_save: true }); setMemoryCollapsed(false); setShowMemories(true); closeDrawerOnPhone();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load memory."); }
     finally { setMemoryBusy(false); }
   }
@@ -203,7 +210,7 @@ export default function Home() {
   if (!unlocked) return (
     <main className="gate">
       <div className="gateCard">
-        <div className="gateGhost" aria-hidden="true"><svg className="gateGhostFilters" width="0" height="0" aria-hidden="true"><filter id="gateClothRipple" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="0.018 0.035" numOctaves="2" seed="7" result="fabricNoise"><animate attributeName="baseFrequency" values="0.018 0.035;0.024 0.041;0.018 0.035" dur="5.8s" repeatCount="indefinite" /></feTurbulence><feDisplacementMap in="SourceGraphic" in2="fabricNoise" scale="1.8" xChannelSelector="R" yChannelSelector="G" /></filter></svg><img className="gateGhostShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="gateGhostBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div>
+        <div className="gateGhost" aria-hidden="true"><img className="gateGhostShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><HunterGhost /></div>
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
         {recoveryCodes.length > 0 ? <div className="muted"><h3>Save your recovery codes</h3><p>Each code works once if you lose access to Google Authenticator. Store them somewhere private. They will not be shown again.</p><div className="recoveryGrid">{recoveryCodes.map(v => <code key={v}>{v}</code>)}</div><button onClick={() => { setRecoveryCodes([]); setUnlocked(true); }}>I have saved these codes</button></div> : stage === "password" ? <>
@@ -237,7 +244,8 @@ export default function Home() {
   return (
     <main className={"shell" + (sidebarOpen ? "" : " sidebarClosed")}>
       <aside className={"sidebar" + (sidebarOpen ? " sidebarOpen" : "")}>
-        <div className="brand"><div className="brandIcon">H<span>/</span></div><div><b>HUNTER</b><small>SECURITY INTELLIGENCE</small></div></div>
+        <div className="brand"><div className="brandIcon"><HunterGhost /></div><div><b>HUNTER</b><small>SECURITY INTELLIGENCE</small></div></div>
+        <button className="drawerClose" type="button" onClick={() => setSidebarOpen(false)} aria-label="Close menu">×</button>
         <button className="newChat" onClick={() => newConversation()}>＋ <span>New conversation</span></button>
         <div className="sideLabel">WORKSPACE</div>
         <button className="memoryNav" onClick={() => openMemoryManager()} disabled={memoryBusy}>◈ <span>Memory Manager</span></button>
@@ -246,11 +254,12 @@ export default function Home() {
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
+      {sidebarOpen && <button className="drawerScrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />}
       <section className="main">
         <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
           {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
-            <div className="orb">H<span>/</span></div>
+            <div className="orb"><HunterGhost /></div>
             <h2>What are we hunting?</h2>
             <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
@@ -269,7 +278,7 @@ export default function Home() {
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
       </section>
-      {showMemories && !memoryCollapsed && <div className="approvalBackdrop memoryBackdrop" role="presentation"><section className="approvalDialog memoryDialog" role="dialog" aria-modal="true" aria-labelledby="memoryTitle"><div className="memoryHeading"><div><p className="eyebrow">PERSONAL CONTEXT</p><h2 id="memoryTitle">Memory Manager</h2></div><button className="memoryCollapseButton" type="button" onClick={() => setMemoryCollapsed(true)}>Minimize −</button></div><p className="muted">Hunter uses relevant saved context to make future conversations more consistent. Review or remove anything here.</p><label className="memoryToggle"><input type="checkbox" checked={memorySettings.enabled} onChange={e => changeMemorySettings({ enabled: e.target.checked }).catch(err => setError(err.message))}/> Enable memory retrieval</label><label className="memoryToggle"><input type="checkbox" checked={memorySettings.auto_save} onChange={e => changeMemorySettings({ auto_save: e.target.checked }).catch(err => setError(err.message))}/> Automatically save useful context</label><div className="memoryList">{memories.length === 0 ? <p className="muted">No saved memories yet.</p> : memories.map(m => <div className="memoryCard" key={m.id}><div className="memoryMeta"><span>{m.category.toUpperCase()}</span><label><input type="checkbox" checked={m.active} onChange={e => updateMemory(m.id, { active: e.target.checked }).catch(err => setError(err.message))}/> Active</label></div><textarea defaultValue={m.content} key={m.id + m.content} maxLength={1200} onBlur={e => { if (e.target.value.trim() !== m.content) updateMemory(m.id, { content: e.target.value }).catch(err => setError(err.message)); }}/><button className="deleteMemory" onClick={() => deleteMemory(m.id).catch(err => setError(err.message))}>Delete memory</button></div>)}</div><div className="memoryFooter"><button className="decline" onClick={() => { if (window.confirm("Delete every saved memory?")) deleteMemory().catch(err => setError(err.message)); }}>Delete all memories</button><button className="lock" onClick={() => setShowMemories(false)}>Close</button></div></section></div>}
+      {showMemories && !memoryCollapsed && <div className="approvalBackdrop memoryBackdrop" role="presentation" onClick={() => setMemoryCollapsed(true)}><section className="approvalDialog memoryDialog" role="dialog" aria-modal="false" aria-labelledby="memoryTitle" onClick={e => e.stopPropagation()}><div className="memoryHeading"><div><p className="eyebrow">PERSONAL CONTEXT</p><h2 id="memoryTitle">Memory Manager</h2></div><button className="memoryCollapseButton" type="button" onClick={() => setMemoryCollapsed(true)}>Minimize −</button></div><p className="muted">Hunter uses relevant saved context to make future conversations more consistent. Review or remove anything here.</p><label className="memoryToggle"><input type="checkbox" checked={memorySettings.enabled} onChange={e => changeMemorySettings({ enabled: e.target.checked }).catch(err => setError(err.message))}/> Enable memory retrieval</label><label className="memoryToggle"><input type="checkbox" checked={memorySettings.auto_save} onChange={e => changeMemorySettings({ auto_save: e.target.checked }).catch(err => setError(err.message))}/> Automatically save useful context</label><div className="memoryList">{memories.length === 0 ? <p className="muted">No saved memories yet.</p> : memories.map(m => <div className="memoryCard" key={m.id}><div className="memoryMeta"><span>{m.category.toUpperCase()}</span><label><input type="checkbox" checked={m.active} onChange={e => updateMemory(m.id, { active: e.target.checked }).catch(err => setError(err.message))}/> Active</label></div><textarea defaultValue={m.content} key={m.id + m.content} maxLength={1200} onBlur={e => { if (e.target.value.trim() !== m.content) updateMemory(m.id, { content: e.target.value }).catch(err => setError(err.message)); }}/><button className="deleteMemory" onClick={() => deleteMemory(m.id).catch(err => setError(err.message))}>Delete memory</button></div>)}</div><div className="memoryFooter"><button className="decline" onClick={() => { if (window.confirm("Delete every saved memory?")) deleteMemory().catch(err => setError(err.message)); }}>Delete all memories</button><button className="lock" onClick={() => setShowMemories(false)}>Close</button></div></section></div>}
       {showMemories && memoryCollapsed && <section className="memoryDock" aria-label="Collapsed Memory Manager"><span className="memoryDockIcon">◈</span><span>Memory Manager</span><button type="button" className="lock" onClick={() => setMemoryCollapsed(false)} aria-label="Expand memory manager">Expand ↑</button><button type="button" className="lock" onClick={() => setShowMemories(false)} aria-label="Close memory manager">×</button></section>}
       {showDevices && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true"><p className="eyebrow">ACCOUNT SECURITY</p><h2>Trusted devices</h2><p className="muted">These devices can sign in with your workspace password without a new authenticator code until their 30-day trust expires.</p>{deviceList.length === 0 ? <p className="muted">No trusted devices.</p> : deviceList.map(d => <div className="deviceRow" key={d.id}><div><b>{d.label}</b><small>Last used {new Date(d.last_used_at).toLocaleString()}</small></div><button className="decline" onClick={() => revokeDevice(d.id).catch(e => setError(e.message))}>Revoke</button></div>)}<button className="lock" onClick={() => setShowDevices(false)}>Close</button></section></div>}
       {approval && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true" aria-labelledby="approvalTitle"><p className="eyebrow">PRIVILEGED RESOURCE REQUEST</p><h2 id="approvalTitle">Allow Codespace access?</h2><p className="muted">Hunter is asking to use your Codespace to run this local audit. Public research does not need this permission.</p><div className="approvalTarget"><b>Target</b><span>targets/{approval.target}</span><b>Instruction</b><span>{approval.instruction}</span></div><div className="approvalButtons"><button onClick={() => decideAccess("allow-once")} disabled={accessBusy}>Allow once</button><button onClick={() => decideAccess("allow-always")} disabled={accessBusy}>Allow always</button><button className="decline" onClick={() => decideAccess("decline")} disabled={accessBusy}>Decline</button></div><p className="tiny">Allow once applies only to this job. Allow always persists until you revoke it.</p></section></div>}

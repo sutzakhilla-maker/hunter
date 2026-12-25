@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { HunterGhost } from "./ghost";
 
 export type Job = { id: string; target: string; status: string; steps: string[]; reason?: string };
 
@@ -71,7 +72,7 @@ export function useJobs(unlocked: boolean) {
 }
 
 export function AgentAvatar() {
-  return <div className="avatar agentAvatar"><img className="agentShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="agentBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div>;
+  return <div className="avatar agentAvatar"><img className="agentShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><HunterGhost /></div>;
 }
 
 export function TypingDots() {

@@ -1,0 +1,13 @@
+/* Hunter ghost: still body, rippling gown. */
+.hunterGhost{display:block;overflow:visible}
+.gownStrip{animation:gownRipple 2.4s ease-in-out infinite}
+.thinking .gownStrip{animation-duration:1.2s}
+@keyframes gownRipple{0%,100%{transform:translateX(calc(var(--sway) * -1))}50%{transform:translateX(var(--sway))}}
+.gateGhost .hunterGhost{position:absolute;z-index:2;width:66px;height:98px;left:50%;bottom:14px;transform:translateX(-50%)}
+.agentAvatar .hunterGhost{position:absolute;z-index:2;width:20px;height:30px;left:50%;bottom:3px;transform:translateX(-50%)}
+.gateGhostShadow,.agentShadow{animation:none}
+/* Sidebar and welcome icons use the live ghost instead of the still picture. */
+.sidebar .brandIcon,.welcome .orb{background:#6f6f6f;display:grid;place-items:center}
+.sidebar .brandIcon .hunterGhost{width:22px;height:32px}
+.welcome .orb .hunterGhost{width:34px;height:52px}
+@media(prefers-reduced-motion:reduce){.gownStrip{animation:none}}
