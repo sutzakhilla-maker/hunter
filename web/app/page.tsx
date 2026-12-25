@@ -197,7 +197,7 @@ export default function Home() {
   if (!unlocked) return (
     <main className="gate">
       <div className="gateCard">
-        <div className="gateGhost" aria-hidden="true"><img className="gateGhostShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="gateGhostBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div>
+        <div className="gateGhost" aria-hidden="true"><svg className="gateGhostFilters" width="0" height="0" aria-hidden="true"><filter id="gateClothRipple" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="0.018 0.035" numOctaves="2" seed="7" result="fabricNoise"><animate attributeName="baseFrequency" values="0.018 0.035;0.024 0.041;0.018 0.035" dur="5.8s" repeatCount="indefinite" /></feTurbulence><feDisplacementMap in="SourceGraphic" in2="fabricNoise" scale="1.8" xChannelSelector="R" yChannelSelector="G" /></filter></svg><img className="gateGhostShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="gateGhostBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div>
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
         {recoveryCodes.length > 0 ? <div className="muted"><h3>Save your recovery codes</h3><p>Each code works once if you lose access to Google Authenticator. Store them somewhere private. They will not be shown again.</p><div className="recoveryGrid">{recoveryCodes.map(v => <code key={v}>{v}</code>)}</div><button onClick={() => { setRecoveryCodes([]); setUnlocked(true); }}>I have saved these codes</button></div> : stage === "password" ? <>
