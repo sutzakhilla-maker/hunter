@@ -113,3 +113,14 @@ button,input,textarea,.bubble,.welcome,.topbar{font-style:italic}
 @keyframes gateGhostFloat{0%,100%{transform:translate(-50%,0) rotate(-1deg)}50%{transform:translate(calc(-50% + 2px),-13px) rotate(1deg)}}
 @keyframes gateGhostShadow{0%,100%{transform:translateX(-50%) scaleX(1);opacity:.82}50%{transform:translateX(-50%) scaleX(.68);opacity:.5}}
 @media(prefers-reduced-motion:reduce){.gateGhostBody,.gateGhostShadow{animation:none!important}}
+
+
+/* Consistent graphite-grey workspace and sign-in backgrounds. */
+:root{--bg:#171717;--panel:#202020;--panel2:#292929;--line:#3b3b3b;--text:#ededed;--muted:#a3a3a3;--blue:#b7b7b7;--cyan:#d0d0d0}
+html,body{background:#171717;color:#ededed}
+.gate{background:#171717}
+.gateCard{background:#202020;border-color:#3b3b3b}
+.shell{background:#171717!important;background-image:none!important;background-attachment:initial!important}
+.sidebar{background:#202020;border-color:#3b3b3b}
+.main,.conversation{background:#171717}
+.topbar,.composer,.approvalDialog,.memoryCard{background-color:#202020}
