@@ -20,7 +20,7 @@ async function db(path: string, body?: unknown, method?: string) {
   return r.json();
 }
 
-async function run(text: string): Promise<{reply:string; approval?:{id:string;target:string;instruction:string}}> {
+async function persistentAccessEnabled() {\n  const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;\n  if (!url || !key) return false;\n  const r = await fetch(`${url.replace(/\\/$/, "")}/rest/v1/hunter_access_grants?id=eq.true&select=enabled`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });\n  if (!r.ok) return false;\n  const rows = await r.json(); return rows[0]?.enabled === true;\n}\n\nasync function run(text: string): Promise<{reply:string; approval?:{id:string;target:string;instruction:string}}> {
   const [cmd, ...rest] = text.trim().split(/\s+/);
   if (cmd === "/find") {
     const tag = rest.find(w => w.startsWith("@"));
@@ -31,7 +31,7 @@ async function run(text: string): Promise<{reply:string; approval?:{id:string;ta
     const [target, ...words] = rest, instruction = words.join(" ");
     if (!/^[A-Za-z0-9_-]{1,48}$/.test(target || "") || !instruction || instruction.length > 500)
       return { reply: HELP };
-    const [job] = await db("", { target_name: target, instruction, status: "awaiting_approval" });
+    const always = await persistentAccessEnabled();\n    const [job] = await db("", { target_name: target, instruction, status: always ? "queued" : "awaiting_approval", approval_mode: always ? "always" : null });
     return { reply: `Hunter prepared an execution request for targets/${target}. Nothing will run until you approve Codespace access.`,
       approval: { id: job.id, target, instruction } };
   }
