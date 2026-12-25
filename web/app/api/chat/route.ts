@@ -1,3 +1,4 @@
+import { isAuthenticated } from "../../../lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { discover } from "../../../lib/discover";
 
@@ -22,10 +23,7 @@ function topicFrom(message: string) {
 }
 
 export async function POST(req: NextRequest) {
-  const expected = process.env.HUNTER_ACCESS_PASSWORD;
-  const supplied = req.headers.get("x-hunter-password");
-  if (!expected) return NextResponse.json({ error: "Server setup incomplete: HUNTER_ACCESS_PASSWORD is missing." }, { status: 503 });
-  if (!supplied || supplied !== expected) return NextResponse.json({ error: "Incorrect workspace password." }, { status: 401 });
+  if (!(await isAuthenticated(req))) return NextResponse.json({ error: "Your session expired. Sign in again." }, { status: 401 });
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "Server setup incomplete: DEEPSEEK_API_KEY is missing." }, { status: 503 });
   try {
