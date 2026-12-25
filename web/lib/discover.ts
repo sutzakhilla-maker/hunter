@@ -132,7 +132,6 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
       excludePaths: ["/logout", "/signout", "/delete", "/admin/**", "/account/**", "/settings/**"],
       maxDiscoveryDepth: 10,
       maxConcurrency: 2,
-      delay: 250,
       sitemap: "include",
       scrapeOptions: { formats: ["markdown", "links"], onlyMainContent: true, waitFor: 500, parsers: [] }
     }),
