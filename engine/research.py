@@ -175,7 +175,7 @@ def main():
     p.add_argument("--name", required=True)
     p.add_argument("--basis", choices=BASES, required=True)
     p.add_argument("--policy-url")
-    p = sub.add_parser("discover", help="Find protocols across blockchain ecosystems")
+    p = sub.add_parser("discover", help="Find software, protocols and security research sources")
     p.add_argument("topic")
     p.add_argument("--ecosystem", default="all")
     p.add_argument("--limit", type=int, default=3)
