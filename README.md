@@ -8,9 +8,9 @@ Bug hunting assistant for programs you own or are authorised to test.
 
 ## Secrets
 
-Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`. Optional independent Claude review in the web chat: `ANTHROPIC_API_KEY` and optionally `HUNTER_CLAUDE_MODEL`.
 
-Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNTER_AUTH_SECRET`. Set `HUNTER_AUTH_SECRET` to a unique random value of at least 32 characters. Keep all secrets server-side; never prefix them with `NEXT_PUBLIC_`.
+Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNTER_AUTH_SECRET`. Add `ANTHROPIC_API_KEY` to enable independent Claude challenge reviews; without it, DeepSeek remains the primary model. Set `HUNTER_AUTH_SECRET` to a unique random value of at least 32 characters. Keep all secrets server-side; never prefix them with `NEXT_PUBLIC_`.
 
 ## Google Authenticator (TOTP)
 
@@ -69,6 +69,12 @@ Run a local audit on target demo using OpenHands: inspect the withdrawal flow, a
 ```
 
 Hunter's existing **Allow once / Allow always / Decline** approval remains in force. The worker checks `scope.json` before dispatch. OpenHands is a coding executor, not a replacement for Hunter's security auditor; Hunter must independently review the returned patch before anyone applies it.
+
+## Hunter self-inspection
+
+Ask Hunter: `Inspect your own code and architecture.` Hunter queues a `hunter-self` job through the existing Codespace approval flow. The worker snapshots the Hunter repository (excluding `.git`, environment files, keys, dependencies, build output and other sensitive/generated paths) into the disposable OpenHands Docker workspace. OpenHands can inspect source, run local checks and propose changes; it returns a patch under `runs/` for review. This special first-party target does not use `scope.json`, but it still requires the server-issued one-time or persistent Codespace job grant. Self-inspection is read-only against the original checkout: no commit, push, production edit or deployment is performed.
+
+When `ANTHROPIC_API_KEY` is configured on Vercel, Claude provides an optional independent challenge review of security/code/architecture responses after DeepSeek. Claude is not called when the key is absent, and its review is labelled separately. DeepSeek remains the primary chat model and OpenHands coding model.
 
 ## Audit from the web chat
 
