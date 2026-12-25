@@ -3,7 +3,10 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { AgentAvatar, JobActivity, TypingDots, readReply, useJobs } from "./activity";
+import { HunterGhost } from "./ghost";
 import "./chat.css";
+import "./ghost.css";
+import "./mobile.css";
 
 type Message = { role: "user" | "assistant"; content: string };
 type AuthStage = "password" | "setup" | "totp" | "recovery";
@@ -42,6 +45,10 @@ export default function Home() {
   const { jobs, track, stale } = useJobs(unlocked);
   const endRef = useRef<HTMLDivElement>(null);
   const lastJob = jobs[jobs.length - 1];
+  const closeDrawerOnPhone = () => { if (window.matchMedia("(max-width: 700px)").matches) setSidebarOpen(false); };
+
+  // Phones start with the history drawer closed so it does not cover the chat.
+  useEffect(() => { closeDrawerOnPhone(); }, []);
 
   useEffect(() => {
     if (messages.length) endRef.current?.scrollIntoView({ block: "nearest" });
@@ -73,7 +80,7 @@ export default function Home() {
       const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "New conversation" }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not create conversation.");
-      setConversationId(data.conversation.id); setMessages([]); setDraft(""); await refreshConversations();
+      setConversationId(data.conversation.id); setMessages([]); setDraft(""); closeDrawerOnPhone(); await refreshConversations();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not create conversation."); }
   }
   async function openConversation(id: string) {
@@ -82,7 +89,7 @@ export default function Home() {
       const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not open conversation.");
-      setConversationId(id); setMessages((data.messages || []).map((m: Message) => ({ role: m.role, content: m.content })));
+      closeDrawerOnPhone(); setConversationId(id); setMessages((data.messages || []).map((m: Message) => ({ role: m.role, content: m.content })));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not open conversation."); }
   }
   async function openMemoryManager() {
@@ -91,7 +98,7 @@ export default function Home() {
       const res = await fetch("/api/memories", { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not load memory.");
-      setMemories(data.memories || []); setMemorySettings(data.settings || { enabled: true, auto_save: true }); setMemoryCollapsed(false); setShowMemories(true);
+      setMemories(data.memories || []); setMemorySettings(data.settings || { enabled: true, auto_save: true }); setMemoryCollapsed(false); setShowMemories(true); closeDrawerOnPhone();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load memory."); }
     finally { setMemoryBusy(false); }
   }
@@ -203,7 +210,7 @@ export default function Home() {
   if (!unlocked) return (
     <main className="gate">
       <div className="gateCard">
-        <div className="gateGhost" aria-hidden="true"><svg className="gateGhostFilters" width="0" height="0" aria-hidden="true"><filter id="gateClothRipple" x="-12%" y="-12%" width="124%" height="124%"><feTurbulence type="fractalNoise" baseFrequency="0.018 0.035" numOctaves="2" seed="7" result="fabricNoise"><animate attributeName="baseFrequency" values="0.018 0.035;0.024 0.041;0.018 0.035" dur="5.8s" repeatCount="indefinite" /></feTurbulence><feDisplacementMap in="SourceGraphic" in2="fabricNoise" scale="1.8" xChannelSelector="R" yChannelSelector="G" /></filter></svg><img className="gateGhostShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="gateGhostBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div>
+        <div className="gateGhost" aria-hidden="true"><img className="gateGhostShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><HunterGhost /></div>
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
         {recoveryCodes.length > 0 ? <div className="muted"><h3>Save your recovery codes</h3><p>Each code works once if you lose access to Google Authenticator. Store them somewhere private. They will not be shown again.</p><div className="recoveryGrid">{recoveryCodes.map(v => <code key={v}>{v}</code>)}</div><button onClick={() => { setRecoveryCodes([]); setUnlocked(true); }}>I have saved these codes</button></div> : stage === "password" ? <>
@@ -237,7 +244,8 @@ export default function Home() {
   return (
     <main className={"shell" + (sidebarOpen ? "" : " sidebarClosed")}>
       <aside className={"sidebar" + (sidebarOpen ? " sidebarOpen" : "")}>
-        <div className="brand"><div className="brandIcon">H<span>/</span></div><div><b>HUNTER</b><small>SECURITY INTELLIGENCE</small></div></div>
+        <div className="brand"><div className="brandIcon"><HunterGhost /></div><div><b>HUNTER</b><small>SECURITY INTELLIGENCE</small></div></div>
+        <button className="drawerClose" type="button" onClick={() => setSidebarOpen(false)} aria-label="Close menu">×</button>
         <button className="newChat" onClick={() => newConversation()}>＋ <span>New conversation</span></button>
         <div className="sideLabel">WORKSPACE</div>
         <button className="memoryNav" onClick={() => openMemoryManager()} disabled={memoryBusy}>◈ <span>Memory Manager</span></button>
@@ -246,11 +254,12 @@ export default function Home() {
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
+      {sidebarOpen && <button className="drawerScrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />}
       <section className="main">
         <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
           {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
-            <div className="orb">H<span>/</span></div>
+            <div className="orb"><HunterGhost /></div>
             <h2>What are we hunting?</h2>
             <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
