@@ -192,14 +192,19 @@ export async function listTrustedDevices() {
 }
 export async function revokeTrustedDevice(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid device id.");
+  const rows = await tableDb("hunter_trusted_devices", "GET", `?id=eq.${id}&select=token_hash`);
+  const jar = await cookies(), current = jar.get(DEVICE_COOKIE)?.value;
+  const currentDevice = !!(current && rows[0]?.token_hash === tokenHash(current));
   await tableDb("hunter_trusted_devices", "PATCH", `?id=eq.${id}&revoked_at=is.null`, { revoked_at: new Date().toISOString() });
+  if (currentDevice) { await endSession(); await clearTrustedDeviceCookie(); }
+  return currentDevice;
 }
 export async function clearTrustedDeviceCookie() {
   const jar = await cookies(); jar.set(DEVICE_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 0 });
 }
 export async function createRecoveryCodes() {
   const codes = Array.from({ length: 10 }, () => {
-    const raw = randomBytes(8).toString("hex").toUpperCase();
+    const raw = randomBytes(16).toString("hex").toUpperCase();
     return raw.match(/.{1,4}/g)!.join("-");
   });
   await tableDb("hunter_recovery_codes", "DELETE", "?used_at=is.null");
@@ -208,7 +213,7 @@ export async function createRecoveryCodes() {
 }
 export async function consumeRecoveryCode(code: string) {
   const normalized = code.replace(/[^a-f0-9]/gi, "").toUpperCase();
-  if (!/^[A-F0-9]{16}$/.test(normalized)) return false;
+  if (!/^[A-F0-9]{32}$/.test(normalized)) return false;
   const hash = createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-recovery-v1:" + normalized).digest("hex");
   const rows = await tableDb("hunter_recovery_codes", "PATCH", `?code_hash=eq.${hash}&used_at=is.null`, { used_at: new Date().toISOString() });
   return rows.length === 1;
