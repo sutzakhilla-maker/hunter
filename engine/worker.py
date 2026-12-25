@@ -29,7 +29,7 @@ def run_job(job):
                            cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=4*3600)
     except subprocess.TimeoutExpired:
         return "failed", "Audit timed out."
-    found = re.search(r"Report: (runs/[\\w-]+/report\\.md)", p.stdout)
+    found = re.search(r"Report: (runs/[\w-]+/report\.md)", p.stdout)
     if p.returncode or not found:
         return "failed", (p.stdout + p.stderr)[-3000:]
     return "done", (ROOT / found.group(1)).read_text()
