@@ -9,10 +9,11 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   if (!(await hasSession())) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const ids = (req.nextUrl.searchParams.get("ids") || "").split(",").filter(id => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 10);
-  const recent = req.nextUrl.searchParams.has("recent");
-  const filter = ids.length ? `id=in.(${ids.join(",")})` : recent ? "id=not.is.null" : "status=in.(awaiting_approval,queued,running)";
+  const chat = req.nextUrl.searchParams.get("conversation") || "";
+  const recent = /^[0-9a-f-]{36}$/i.test(chat);
+  const filter = ids.length ? `id=in.(${ids.join(",")})` : recent ? `conversation_id=eq.${chat}` : "status=in.(awaiting_approval,queued,running)";
   try {
-    const rows = await memoryDb("hunter_jobs", "GET", `?${filter}&select=id,target_name,status,result,created_at&order=created_at.${recent ? "desc" : "asc"}&limit=${recent ? 5 : 10}`);
+    const rows = await memoryDb("hunter_jobs", "GET", `?${filter}&select=id,target_name,status,result,created_at&order=created_at.${recent ? "desc" : "asc"}&limit=10`);
     if (recent) rows.reverse();
     const jobs = rows.map((r: { id: string; target_name: string; status: string; result: string | null; created_at: string }) => {
       const { report, steps } = splitActivity(r.result);
