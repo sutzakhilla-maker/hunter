@@ -20,3 +20,10 @@
 .approvalButtons button.decline{background:#241b25;border-color:#70404a;color:#ffc6ca}
 .approvalButtons button:disabled{opacity:.55;cursor:wait}
 @media(max-width:600px){.approvalDialog{padding:20px}.approvalButtons{flex-direction:column}.approvalButtons button{width:100%}.topActions{gap:6px}.topActions .model{font-size:9px}}
+
+.recoveryGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0}
+.recoveryGrid code{background:#08111e;border:1px solid #29415f;border-radius:7px;padding:10px;text-align:center;color:#b9dcff;font:12px 'DM Mono',monospace}
+.deviceRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.deviceRow b,.deviceRow small{display:block;overflow-wrap:anywhere}
+.deviceRow small{font:10px 'DM Mono',monospace;color:var(--muted);margin-top:5px}
+.deviceRow button{background:#241b25;border:1px solid #70404a;color:#ffc6ca;border-radius:7px;padding:7px 10px}
