@@ -3,7 +3,7 @@ import {
   authState, beginSetup, finishSetup, loginWithTotp, loginWithRecoveryCode,
   endSession, hasSession, checkPasswordAttempt, passwordAttemptFingerprint,
   isPasswordAttemptAllowed, isTrustedDevice, trustCurrentDevice, createRecoveryCodes,
-  establishSession
+  establishSession, resetAuthenticatorForSetup
 } from "../../../lib/auth";
 import { timingSafeEqual } from "node:crypto";
 
@@ -47,6 +47,23 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ authenticated: true, trustedDevice: true });
       }
       if (state.configured) return NextResponse.json({ stage: "totp" });
+      const setup = await beginSetup();
+      return NextResponse.json({ stage: "setup", secret: setup.secret, uri: setup.uri });
+    }
+    if (body.action === "reset-setup") {
+      const fp = fingerprint(req);
+      if (!(await isPasswordAttemptAllowed(fp))) {
+        return NextResponse.json({ error: "Too many password attempts. Try again in 15 minutes." }, { status: 429 });
+      }
+      if (!passwordMatches(body.password)) {
+        const allowed = await checkPasswordAttempt(fp, false);
+        return NextResponse.json(
+          { error: allowed ? "Incorrect workspace password." : "Too many password attempts. Try again in 15 minutes." },
+          { status: allowed ? 401 : 429 }
+        );
+      }
+      await checkPasswordAttempt(fp, true);
+      await resetAuthenticatorForSetup();
       const setup = await beginSetup();
       return NextResponse.json({ stage: "setup", secret: setup.secret, uri: setup.uri });
     }
