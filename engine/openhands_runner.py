@@ -15,6 +15,7 @@ from pathlib import Path
 
 from pydantic import SecretStr
 from openhands.sdk import Conversation, LLM
+from openhands.sdk.conversation.response_utils import get_agent_final_response
 from openhands.tools.preset.default import get_default_agent
 from openhands.workspace import DockerWorkspace
 
@@ -142,6 +143,7 @@ def run_openhands(target: Path, instruction: str, progress=None) -> str:
                     "independently review every change before it can be applied."
                 )
                 conversation.run()
+                answer = get_agent_final_response(conversation.state.events)[:20000]
             finally:
                 conversation.close()
             say("Collecting the proposed changes for Hunter review...")
@@ -176,14 +178,14 @@ def run_openhands(target: Path, instruction: str, progress=None) -> str:
             if len(patch) > MAX_PATCH:
                 raise RuntimeError("OpenHands generated a patch larger than the 80 KB review limit.")
             if not patch:
-                return "OpenHands completed, but no source changes were produced. Review the Codespace logs for the agent summary."
+                return answer or "OpenHands finished without a written answer."
             run_dir = ROOT / "runs" / ("openhands-" + time.strftime("%Y%m%d-%H%M%S"))
             run_dir.mkdir(parents=True, exist_ok=False)
             patch_path = run_dir / "openhands.patch"
             patch_path.write_text(patch)
             say(f"OpenHands proposed {len(changes)} diff lines. Saved for independent review.")
             return (
-                "OpenHands task completed in an isolated disposable Docker workspace.\n"
+                answer + "\n\nOpenHands task completed in an isolated disposable Docker workspace.\n"
                 f"Files changed: {len({line[4:] for line in changes if line.startswith('+++ ')})}\n"
                 f"Patch: {patch_path.relative_to(ROOT)}\n"
                 "No changes were applied to the original target, committed, pushed or deployed. "

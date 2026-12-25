@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { HunterGhost } from "./ghost";
 
-export type Job = { id: string; target: string; status: string; steps: string[]; reason?: string };
+export type Job = { id: string; target: string; status: string; steps: string[]; reason?: string; report?: string };
 
 const FINISHED = ["done", "failed", "rejected"];
 
@@ -41,7 +41,7 @@ export function useJobs(unlocked: boolean) {
 
   useEffect(() => {
     if (!unlocked) { setJobs([]); setIds([]); setStale(false); return; }
-    fetch("/api/jobs", { cache: "no-store" }).then(r => r.ok ? r.json() : null)
+    fetch("/api/jobs?recent=1", { cache: "no-store" }).then(r => r.ok ? r.json() : null)
       .then(d => d?.jobs?.forEach((job: Job) => track(job.id))).catch(() => {});
   }, [unlocked, track]);
 
@@ -100,7 +100,7 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
         {past.length > 0 && <ul className="activityLog">{past.map((step, i) => <li key={i}>{step}</li>)}</ul>}
         <p className={"activityNow " + job.status} role="status">{headline(job)}{running && <TypingDots />}</p>
         {job.reason && <p className="activityNote">{job.reason}</p>}
-        {job.status === "done" && <p className="activityNote">Send /report {job.id.slice(0, 8)} to see the results.</p>}
+        {job.report && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.report}</p>}
         {stale && !finished && <p className="activityNote">Can’t reach job status right now. Retrying.</p>}
       </div>
     </article>;

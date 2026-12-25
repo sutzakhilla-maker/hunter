@@ -9,14 +9,16 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   if (!(await hasSession())) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const ids = (req.nextUrl.searchParams.get("ids") || "").split(",").filter(id => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 10);
-  const filter = ids.length ? `id=in.(${ids.join(",")})` : "status=in.(awaiting_approval,queued,running)";
+  const recent = req.nextUrl.searchParams.has("recent");
+  const filter = ids.length ? `id=in.(${ids.join(",")})` : recent ? "id=not.is.null" : "status=in.(awaiting_approval,queued,running)";
   try {
-    const rows = await memoryDb("hunter_jobs", "GET", `?${filter}&select=id,target_name,status,result,created_at&order=created_at.asc&limit=10`);
+    const rows = await memoryDb("hunter_jobs", "GET", `?${filter}&select=id,target_name,status,result,created_at&order=created_at.${recent ? "desc" : "asc"}&limit=${recent ? 5 : 10}`);
+    if (recent) rows.reverse();
     const jobs = rows.map((r: { id: string; target_name: string; status: string; result: string | null; created_at: string }) => {
       const { report, steps } = splitActivity(r.result);
       const stopped = r.status === "failed" || r.status === "rejected";
       const reason = stopped ? report.trim().split("\n").pop()?.slice(0, 200) : undefined;
-      return { id: r.id, target: r.target_name, status: r.status, createdAt: r.created_at, steps: steps.slice(-6), reason };
+      return { id: r.id, target: r.target_name, status: r.status, createdAt: r.created_at, steps: steps.slice(-6), reason, report: r.status === "done" ? report : undefined };
     });
     return NextResponse.json({ jobs }, { headers: { "Cache-Control": "no-store" } });
   } catch {
