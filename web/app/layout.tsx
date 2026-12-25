@@ -4,7 +4,7 @@ import "./globals.css";
 const uiFont = Chakra_Petch({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-ui" });
 const codeFont = Share_Tech_Mono({ subsets: ["latin"], weight: "400", variable: "--font-code" });
 export const metadata: Metadata = {
-  title: "HUNTER — Security Agent",
+  title: "Hunter",
   description: "Private AI security research workspace"
 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
