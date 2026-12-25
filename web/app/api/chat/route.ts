@@ -112,7 +112,7 @@ async function handle(req: NextRequest, emit: Emit) {
       catch (e) { repositoryContext = "GitHub repository retrieval failed: " + (e instanceof Error ? e.message : "unknown error"); }
     }
     const urlMatch = lastUser.match(/(?:https?:\/\/)?(?:www\.)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[^\s<>"']*)?/i);
-    if (urlMatch) {
+    if (urlMatch && !githubMatch) {
       const rawUrl = urlMatch[0].replace(/[),.;!?]+$/, "");
       const suppliedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
       emit("Starting a crawl of the website and its internal pages...");
