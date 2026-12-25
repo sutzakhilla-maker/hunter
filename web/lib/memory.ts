@@ -51,7 +51,7 @@ export async function saveExchange(conversationId: string | null, userText: stri
     { conversation_id: id, role: "user", content: userText.slice(0, 20000) },
     { conversation_id: id, role: "assistant", content: assistantText.slice(0, 20000) }
   ]);
-  await memoryDb("hunter_conversations", "PATCH", `?id=eq.${encodeURIComponent(id)}`, { updated_at: new Date().toISOString() });
+  await memoryDb("hunter_conversations", "PATCH", `?id=eq.${encodeURIComponent(id)}`, { title: userText.trim().slice(0, 72) || "New conversation", updated_at: new Date().toISOString() });
   return id;
 }
 
@@ -83,7 +83,7 @@ export async function extractAndSaveMemories(conversationId: string, userText: s
     for (const item of candidates) {
       if (typeof item?.content !== "string") continue;
       const content = item.content.trim().slice(0, 1200);
-      if (content.length < 3 || /(?:password|api[_ -]?key|secret|recovery code|private key|seed phrase)/i.test(content)) continue;
+      if (content.length < 3 || /(?:password|api[_ -]?key|secret|recovery code|private key|seed phrase|diagnos(?:is|ed)|medical condition|medication|mental health|sexual orientation|sex life|religion|ethnicity|race|political affiliation|home address|passport|national id)/i.test(content)) continue;
       const category = ["preference", "project", "decision", "context"].includes(item.category) ? item.category : "context";
       const importance = Math.max(1, Math.min(5, Number(item.importance) || 3));
       const existing = await memoryDb("hunter_memories", "GET", `?content=eq.${encodeURIComponent(content)}&select=id`);
