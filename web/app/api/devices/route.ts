@@ -20,8 +20,8 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     if (typeof body.id !== "string") return NextResponse.json({ error: "Device id is required." }, { status: 400 });
-    await revokeTrustedDevice(body.id);
-    return NextResponse.json({ ok: true });
+    const currentDevice = await revokeTrustedDevice(body.id);
+    return NextResponse.json({ ok: true, currentDevice });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Could not revoke device." }, { status: 400 });
   }
