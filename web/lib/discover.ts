@@ -294,7 +294,7 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
   };
   const settled = await Promise.allSettled([...searchTasks, braveTask()]);
   const seeds = settled.flatMap(result => result.status === "fulfilled" ? result.value : []);
-  const failures = settled.filter(result => result.status === "rejected").length;
+  let failures = settled.filter(result => result.status === "rejected").length;
   const seen = new Set<string>();
   const pages: { url: string; title: string; content: string }[] = [];
   const followLinks = new Set<string>();
