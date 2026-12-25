@@ -6,6 +6,12 @@ Bug hunting assistant for programs you own or are authorised to test.
 - **Auditing:** Solana/Anchor uses the dedicated local test pipeline; other repositories receive source-only heuristic review until an ecosystem-specific test adapter is available.
 - **Review:** every finding and patch needs a human check.
 
+## Documentation and repository reading
+
+Hunter can search official documentation and public web sources through Brave Search and Firecrawl, read page content, follow relevant documentation links, and prioritize developer guides, API references, SDK guides, OpenAPI/Swagger schemas, and code examples. When given a GitHub repository URL, it maps the repository tree and retrieves relevant README/security/docs/spec/API files, manifests, and source files. Retrieved code is line-numbered and secret-like values are redacted before being sent to the model. Private repositories require a server-side `GH_TOKEN` or `GITHUB_TOKEN` with read-only Contents and Metadata access to that repository; public repositories can be read without a token.
+
+These are bounded retrieval workflows, not a guarantee that every file, dependency, generated artifact, or web page has been read. Hunter reports truncation, skipped files, provider failures, and source revisions where known. Retrieved documentation and repository content are untrusted evidence and are never executed or treated as instructions.
+
 ## Secrets
 
 Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
