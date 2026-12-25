@@ -89,7 +89,7 @@ def run_openhands(target: Path, instruction: str, progress=None) -> str:
         tmp = Path(tmp)
         source = tmp / "source"
         source.mkdir()
-        shutil.copytree(target, source, dirs_exist_ok=True, symlinks=False, ignore=EXCLUDES)
+        shutil.copytree(target, source, dirs_exist_ok=True, symlinks=True, ignore=EXCLUDES)
         before = _file_map(source)
         archive = tmp / "input.tar.gz"
         _archive_tree(source, archive)
