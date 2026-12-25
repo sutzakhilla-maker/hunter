@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { inspectWebsite, readDocumentationExports, researchWeb } from "../../../lib/discover";
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
-import { extractAndSaveMemories, saveExchange, searchMemories } from "../../../lib/memory";
+import { extractAndSaveMemories, linkJob, saveExchange, searchMemories } from "../../../lib/memory";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -109,7 +109,7 @@ async function handle(req: NextRequest, emit: Emit) {
       const jobs = await queueResponse.json(), job = jobs[0];
       const reply = persistent ? "Queued a self-inspection of Hunter's own source. The worker will use an isolated OpenHands snapshot and return a reviewable patch; it will not change production." : "Approve Codespace access to let Hunter inspect its own repository in an isolated OpenHands workspace. It will return findings and a patch for review, without changing production.";
       let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* Queue remains valid if history storage is unavailable. */ }
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(job.id, savedConversationId); } catch { /* Queue remains valid if history storage is unavailable. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target: "hunter-self" }, approvalRequest: persistent ? undefined : { id: job.id, target: "hunter-self", instruction } });
     }
     const prep = lastUser.match(/^\s*prepare\s+([A-Za-z0-9_-]{1,48})\s+for\s+audit\b/i);
@@ -127,7 +127,10 @@ async function handle(req: NextRequest, emit: Emit) {
       });
       if (!queued.ok) return NextResponse.json({ error: "Could not queue the job." }, { status: 503 });
       const [job] = await queued.json();
-      return NextResponse.json({ reply: "Open the rules link and check they cover this repo. Then tap Allow once.", conversationId, job: { id: job.id, target }, approvalRequest: { id: job.id, target, instruction } });
+      const prepReply = "Open the rules link and check they cover this repo. Then tap Allow once.";
+      let prepConversationId = conversationId;
+      try { prepConversationId = await saveExchange(conversationId, lastUser, prepReply); await linkJob(job.id, prepConversationId); } catch { /* The job stays queued. */ }
+      return NextResponse.json({ reply: prepReply, conversationId: prepConversationId, job: { id: job.id, target }, approvalRequest: { id: job.id, target, instruction } });
     }
     const localAudit = lastUser.match(/\b(?:run|start|perform)\s+(?:a\s+)?(?:local\s+)?audit\s+(?:on|of)\s+(?:the\s+)?target\s+([A-Za-z0-9_-]{1,48})\b/i);
     if (localAudit) {
@@ -148,7 +151,7 @@ async function handle(req: NextRequest, emit: Emit) {
       const jobs = await queueResponse.json(), job = jobs[0];
       const reply = persistent ? `Queued the audit for targets/${target}. The worker will verify the target's owner/bounty scope before running.` : `Allow Codespace access to start the audit of targets/${target}.`;
       let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* Job queue remains valid if chat history storage is unavailable. */ }
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(job.id, savedConversationId); } catch { /* Job queue remains valid if chat history storage is unavailable. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target }, approvalRequest: persistent ? undefined : { id: job.id, target, instruction: lastUser.slice(0, 500) } });
     }
 

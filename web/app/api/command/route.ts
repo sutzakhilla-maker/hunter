@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { splitActivity } from "../../../lib/activity";
 import { discover } from "../../../lib/discover";
 import { hasSession } from "../../../lib/auth";
+import { linkJob, saveExchange } from "../../../lib/memory";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -51,8 +52,13 @@ async function run(text: string): Promise<{reply:string; job?:{id:string;target:
 export async function POST(req:NextRequest){
   if(!(await hasSession())) return NextResponse.json({error:"Your session has expired. Sign in again."},{status:401});
   try{
-    const {text}=await req.json();
+    const {text,conversationId}=await req.json();
     if(typeof text!=="string"||text.length>700) return NextResponse.json({error:"Command too long."},{status:400});
-    return NextResponse.json(await run(text));
+    const result=await run(text);
+    let saved:string|null=typeof conversationId==="string"?conversationId:null;
+    if(result.job){
+      try{ saved=await saveExchange(saved,text,result.reply); await linkJob(result.job.id,saved); }catch{ /* The job stays queued. */ }
+    }
+    return NextResponse.json({...result,conversationId:saved});
   }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Command failed."},{status:500});}
 }

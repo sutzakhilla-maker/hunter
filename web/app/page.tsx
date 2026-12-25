@@ -1,14 +1,15 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { AgentAvatar, JobActivity, TypingDots, readReply, useJobs } from "./activity";
+import { AgentAvatar, JobActivity, Thinking, readReply, useJobs } from "./activity";
 import { HunterGhost } from "./ghost";
 import "./chat.css";
 import "./ghost.css";
 import "./mobile.css";
+import "./bubbles.css";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string; at?: number };
 type AuthStage = "password" | "setup" | "totp" | "recovery";
 type ApprovalRequest = { id: string; target: string; instruction: string };
 type Conversation = { id: string; title: string; created_at: string; updated_at: string };
@@ -42,9 +43,16 @@ export default function Home() {
   const [memorySettings, setMemorySettings] = useState({ enabled: true, auto_save: true });
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [activity, setActivity] = useState("");
-  const { jobs, track, stale } = useJobs(unlocked);
+  const { jobs, track, stale } = useJobs(unlocked, conversationId);
+  const openChat = useRef<string | null>(null);
+  openChat.current = conversationId;
   const endRef = useRef<HTMLDivElement>(null);
   const lastJob = jobs[jobs.length - 1];
+  // Each job sits under the reply that queued it.
+  const jobSlots = jobs.map(job => {
+    const i = messages.findIndex(m => m.role === "assistant" && (m.at ?? 0) >= Date.parse(job.createdAt));
+    return i < 0 ? messages.length - 1 : i;
+  });
   const closeDrawerOnPhone = () => { if (window.matchMedia("(max-width: 700px)").matches) setSidebarOpen(false); };
 
   // Phones start with the history drawer closed so it does not cover the chat.
@@ -89,7 +97,7 @@ export default function Home() {
       const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not open conversation.");
-      closeDrawerOnPhone(); setConversationId(id); setMessages((data.messages || []).map((m: Message) => ({ role: m.role, content: m.content })));
+      closeDrawerOnPhone(); setConversationId(id); setMessages((data.messages || []).map((m: Message & { created_at: string }) => ({ role: m.role, content: m.content, at: Date.parse(m.created_at) })));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not open conversation."); }
   }
   async function openMemoryManager() {
@@ -187,21 +195,25 @@ export default function Home() {
     const text = draft.trim();
     if (!text || busy) return;
     const next = [...messages, { role: "user" as const, content: text }];
+    const startedIn = conversationId;
     setMessages(next); setDraft(""); setBusy(true); setError("");
     try {
       const isCommand = text.startsWith("/");
       setActivity(isCommand ? "Running the command..." : "Sending...");
       const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
-        body: JSON.stringify(isCommand ? { text } : { conversationId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) })
+        body: JSON.stringify(isCommand ? { text, conversationId } : { conversationId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) })
       });
       const data = await readReply(res, setActivity);
-      setMessages([...next, { role: "assistant", content: data.reply }]);
+      // If you moved to another chat while waiting, leave that chat alone.
+      if (openChat.current !== startedIn) { refreshConversations(); return; }
+      setMessages([...next, { role: "assistant", content: data.reply, at: Date.now() }]);
       if (typeof data.conversationId === "string") setConversationId(data.conversationId);
       if (!isCommand) refreshConversations();
       if (typeof data.job?.id === "string") track(data.job.id);
       if (data.approvalRequest && typeof data.approvalRequest.id === "string") setApproval(data.approvalRequest as ApprovalRequest);
     } catch (err) {
+      if (openChat.current !== startedIn) return;
       setError(err instanceof Error ? err.message : "Something went wrong");
       setMessages(next);
     } finally { setBusy(false); setActivity(""); }
@@ -263,9 +275,9 @@ export default function Home() {
             <h2>What are we hunting?</h2>
             <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
-            {messages.map((m,i) => <article className={m.role} key={i}>{m.role === "user" ? <div className="avatar userAvatar">YOU</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}
-            <JobActivity jobs={jobs} stale={stale} />
-            {busy && <article className="assistant thinking"><AgentAvatar /><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing" role="status"><span className="typingLabel">{activity}</span><TypingDots /></p></div></article>}
+            {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar">YOU</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
+            {messages.length === 0 && <JobActivity jobs={jobs} stale={stale} />}
+            {busy && <Thinking text={activity} />}
             <div ref={endRef} />
           </div>}
         </div>

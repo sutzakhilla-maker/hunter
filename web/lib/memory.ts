@@ -56,6 +56,11 @@ export async function saveExchange(conversationId: string | null, userText: stri
   return id;
 }
 
+export async function linkJob(jobId: string, conversationId: string | null) {
+  if (!conversationId) return;
+  await memoryDb("hunter_jobs", "PATCH", `?id=eq.${encodeURIComponent(jobId)}`, { conversation_id: conversationId });
+}
+
 export async function extractAndSaveMemories(conversationId: string, userText: string, assistantText: string) {
   const settings = await memoryEnabled();
   const apiKey = process.env.DEEPSEEK_API_KEY;
