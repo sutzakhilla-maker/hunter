@@ -217,3 +217,12 @@ export async function recoveryCodesRemaining() {
   const rows = await tableDb("hunter_recovery_codes", "GET", "?used_at=is.null&select=id");
   return rows.length;
 }
+
+export function passwordAttemptFingerprint(ip: string, agent: string) {
+  return createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-password-limit-v1:" + ip + ":" + agent.slice(0, 200)).digest("hex");
+}
+export async function loginWithRecoveryCode(code: string) {
+  if (!(await consumeRecoveryCode(code))) throw new Error("Invalid or already used recovery code.");
+  await issueSession();
+  return { authenticated: true };
+}
