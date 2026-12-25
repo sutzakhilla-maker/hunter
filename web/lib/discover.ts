@@ -324,24 +324,29 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
   };
   seeds.forEach(addPage);
 
-  if (key && followLinks.size) {
-    onProgress?.("Following relevant links and reading source pages...");
-    const urls = [...followLinks].slice(0, 6);
-    const followed = await Promise.allSettled(urls.map(async url => {
-      const response = await fetch("https://api.firecrawl.dev/v2/scrape", {
-        method: "POST", headers: headers!, body: JSON.stringify({
-          url, formats: ["markdown", "links"], onlyMainContent: true, timeout: 12000, checkPromptInjection: true
-        }),
-        signal: AbortSignal.timeout(16000), cache: "no-store"
+  if (key) {
+    const followedUrls = new Set<string>();
+    for (let depth = 0; depth < 2; depth++) {
+      const urls = [...followLinks].filter(url => !followedUrls.has(url)).slice(0, 6);
+      if (!urls.length) break;
+      urls.forEach(url => followedUrls.add(url));
+      onProgress?.("Following relevant public links (research depth " + (depth + 1) + ")...");
+      const followed = await Promise.allSettled(urls.map(async url => {
+        const response = await fetch("https://api.firecrawl.dev/v2/scrape", {
+          method: "POST", headers: headers!, body: JSON.stringify({
+            url, formats: ["markdown", "links"], onlyMainContent: true, timeout: 12000, checkPromptInjection: true
+          }),
+          signal: AbortSignal.timeout(16000), cache: "no-store"
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error("Could not read " + new URL(url).hostname);
+        return { url, ...(data.data || {}) };
+      }));
+      followed.forEach(result => {
+        if (result.status === "fulfilled") addPage(result.value);
       });
-      const data = await response.json();
-      if (!response.ok || !data.success) throw new Error("Could not read " + new URL(url).hostname);
-      return { url, ...(data.data || {}) };
-    }));
-    followed.forEach(result => {
-      if (result.status === "fulfilled") addPage(result.value);
-    });
-    failures += followed.filter(result => result.status === "rejected").length;
+      failures += followed.filter(result => result.status === "rejected").length;
+    }
   }
 
   const evidence = pages.slice(0, 18).map((page, index) => [
