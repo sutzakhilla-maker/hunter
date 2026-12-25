@@ -8,7 +8,7 @@ Bug hunting assistant for programs you own or are authorised to test.
 
 ## Secrets
 
-Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`. Optional independent Claude review in the web chat: `ANTHROPIC_API_KEY` and optionally `HUNTER_CLAUDE_MODEL`.
+Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNTER_AUTH_SECRET`. Add `ANTHROPIC_API_KEY` to enable independent Claude challenge reviews; without it, DeepSeek remains the primary model. Set `HUNTER_AUTH_SECRET` to a unique random value of at least 32 characters. Keep all secrets server-side; never prefix them with `NEXT_PUBLIC_`.
 
