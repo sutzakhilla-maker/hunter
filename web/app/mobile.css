@@ -11,3 +11,12 @@
  .drawerScrim{display:block;position:fixed;inset:0;z-index:55;border:0;padding:0;background:#0008}
  .sidebar.sidebarOpen .drawerClose{display:block;position:absolute;top:8px;right:8px;width:34px;height:34px;border:0;background:none;color:#ccc;font-size:24px}
 }
+
+/* Memory Manager behaves like a side panel: workspace remains visible and tapping the exposed area collapses it. */
+.memoryBackdrop{display:block;place-items:initial;padding:0;background:transparent;backdrop-filter:none;z-index:65}
+.memoryDialog{position:fixed;top:72px;right:18px;width:min(460px,calc(100vw - 56px));max-height:calc(100dvh - 90px);height:auto;margin:0;border-radius:14px;overflow:auto;box-shadow:0 18px 60px #000b}
+@media(max-width:700px){
+ .memoryDialog{top:52px;right:0;width:calc(100vw - 52px);max-height:calc(100dvh - 64px);height:auto;border-radius:14px 0 0 14px;padding:18px}
+ .memoryBackdrop{background:transparent}
+ .memoryDialog .memoryHeading{top:-18px}
+}
