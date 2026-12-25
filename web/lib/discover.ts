@@ -130,7 +130,7 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
   }
   const crawlId = String(created.id);
   onProgress?.("Crawling the domain and collecting internal pages...");
-  const deadline = Date.now() + 42000;
+  const deadline = Date.now() + 28000;
   let status = String(created.status || "scraping");
   let completed = 0;
   let total = 0;
@@ -139,7 +139,7 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
   while (Date.now() < deadline) {
     const statusUrl = new URL(base + "/" + encodeURIComponent(crawlId));
     statusUrl.searchParams.set("limit", "100");
-    const poll = await fetch(statusUrl, { headers, signal: AbortSignal.timeout(12000), cache: "no-store" });
+    const poll = await fetch(statusUrl, { headers, signal: AbortSignal.timeout(8000), cache: "no-store" });
     const state = await poll.json();
     if (!poll.ok) throw new Error("Could not retrieve crawl results (" + poll.status + ").");
     status = String(state.status || status);
@@ -150,7 +150,7 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
     onProgress?.(`Crawled ${completed}${total ? " of " + total : ""} pages...`);
     if (status === "completed") break;
     if (status === "failed" || status === "cancelled") throw new Error("The site crawl " + status + ".");
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    await new Promise(resolve => setTimeout(resolve, 1000));
   }
   if (status !== "completed") {
     throw new Error(`The crawl is still running after ${completed} pages. Try again shortly; the crawl ID is ${crawlId}.`);
