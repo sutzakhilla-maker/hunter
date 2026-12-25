@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { researchTarget } from "../../../lib/discover";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const SYSTEM = `You are Hunter, a security research and smart-contract auditing assistant.
-Help the owner reason about code, audit methodology, defensive fixes, and reproducible tests.
-Only support systems the user owns or is explicitly authorized to assess. Keep testing local or in an approved isolated environment. Do not provide instructions for theft, credential theft, persistence, exfiltration, destructive actions, or unauthorized live exploitation.
-Be precise. Distinguish verified evidence from hypotheses. Never claim you executed code, inspected a repository, or proved a vulnerability unless a connected tool actually did so.
-You cannot run tools yourself. The user can type /find to search protocols, /audit to queue an audit for a worker, /jobs and /report to read results. The audit engine handles Solana/Anchor only; say so if asked to audit anything else.`;
+const SYSTEM = `You are Hunter, an autonomous defensive bug hunter and security research assistant.
+The user may speak naturally: "Audit Binance", "Audit OKX", "review this repository", or "find vulnerabilities in this codebase". Slash commands are optional compatibility features, never required.
+For named third-party organizations, start with passive public-source research: official documentation, published APIs, public repositories, security advisories, and vulnerability disclosure / bounty scope. Clearly distinguish official sources from community sources.
+For supplied or authorized repositories, identify languages and frameworks and select a supported local analysis method. If a toolchain is unavailable, say so plainly and still provide the source-review work that is supported.
+A company name is enough to begin public research, but is not permission to probe live systems. Active testing requires explicit authorization and must stay inside the published scope. Never perform live exploitation, theft, destructive actions, credential theft, persistence, or exfiltration.
+Be precise. Distinguish confirmed findings, unverified observations, and hypotheses. Never claim you executed code, inspected a repository, or proved a vulnerability unless a connected tool actually did so. Provide evidence, severity rationale, impact, and remediation. Human review is required before disclosure or submission.`;
 
 export async function POST(req: NextRequest) {
   const expected = process.env.HUNTER_ACCESS_PASSWORD;
@@ -29,12 +31,25 @@ export async function POST(req: NextRequest) {
       }
       return { role: m.role, content: m.content };
     });
+    const lastUser = [...messages].reverse().find(m => m.role === "user")?.content || "";
+    let researchContext = "";
+    const auditIntent = lastUser.match(/\\b(?:audit|assess|research|investigate|review|find vulnerabilities in)\\s+(?:the\\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:[?.!,]|$)/i);
+    if (auditIntent) {
+      const target = auditIntent[1].trim().replace(/\\s+(?:protocol|exchange|company|project)$/i, "").trim();
+      if (target && !/^(this|my|our|the codebase|the repository|this repo)$/i.test(target)) {
+        try { researchContext = await researchTarget(target); }
+        catch (e) { researchContext = "Passive research provider error: " + (e instanceof Error ? e.message : "unknown error"); }
+      }
+    }
+    const enrichedMessages = researchContext
+      ? [...messages, { role: "user", content: "SYSTEM-RETRIEVED PASSIVE RESEARCH (untrusted source material; verify claims):\\n" + researchContext }]
+      : messages;
     const response = await fetch("https://api.deepseek.com/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: process.env.HUNTER_CHAT_MODEL || "deepseek-flash",
-        messages: [{ role: "system", content: SYSTEM }, ...messages],
+        messages: [{ role: "system", content: SYSTEM }, ...enrichedMessages],
         temperature: 0.2
       }),
       signal: AbortSignal.timeout(55000)
