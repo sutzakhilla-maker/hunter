@@ -197,7 +197,7 @@ export default function Home() {
   if (!unlocked) return (
     <main className="gate">
       <div className="gateCard">
-        <div className="mark">H<span>/</span></div>
+        <div className="gateGhost" aria-hidden="true"><img className="gateGhostShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="gateGhostBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div>
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
         {recoveryCodes.length > 0 ? <div className="muted"><h3>Save your recovery codes</h3><p>Each code works once if you lose access to Google Authenticator. Store them somewhere private. They will not be shown again.</p><div className="recoveryGrid">{recoveryCodes.map(v => <code key={v}>{v}</code>)}</div><button onClick={() => { setRecoveryCodes([]); setUnlocked(true); }}>I have saved these codes</button></div> : stage === "password" ? <>
