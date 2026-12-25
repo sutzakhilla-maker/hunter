@@ -222,7 +222,6 @@ async function handle(req: NextRequest, emit: Emit) {
         temperature: 0.2,
         max_tokens: wantsDetail ? 6000 : 1200
       }),
-      signal: AbortSignal.timeout(38000)
     });
     const data = await response.json();
     if (!response.ok) return NextResponse.json({ error: data.error?.message || "DeepSeek request failed." }, { status: 502 });
