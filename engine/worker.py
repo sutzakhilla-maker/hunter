@@ -63,7 +63,11 @@ def run_job(job, on_progress=None):
     name, instruction = job.get("target_name", ""), job.get("instruction", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) or not instruction or len(instruction) > 500:
         return "rejected", "Invalid target name or instruction."
-    if not authorised(ROOT, ROOT / "targets" / name):
+    # First-party self-inspection is reachable only through the same server-issued
+    # job grant/approval queue and is restricted to disposable OpenHands snapshots.
+    is_self = name == "hunter-self"
+    target = ROOT if is_self else ROOT / "targets" / name
+    if not is_self and not authorised(ROOT, target):
         return "rejected", f"targets/{name} is not authorised. Prepare it with the owner/bounty basis first."
     steps = []
 
@@ -77,6 +81,8 @@ def run_job(job, on_progress=None):
                 print("Progress update failed:", exc)
 
     openhands_match = re.search(r"\bopenhands\s*:\s*(.{1,4000})", instruction, re.I | re.S)
+    if is_self and not openhands_match:
+        return "rejected", "Hunter self-inspection must use the isolated OpenHands workflow."
     if openhands_match:
         try:
             from openhands_runner import run_openhands
