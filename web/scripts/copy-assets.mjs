@@ -10,4 +10,6 @@ if (!existsSync(from)) {
   process.exit(1);
 }
 cpSync(from, to, { recursive: true });
+// Next.js serves app/icon.jpg as the browser tab icon.
+cpSync(from + "/images/06-hunter-agent.jpg", fileURLToPath(new URL("../app/icon.jpg", import.meta.url)));
 console.log("Copied Hunter UI assets into web/public.");

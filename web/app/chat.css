@@ -22,3 +22,7 @@
 .bubble .typingAsset i:nth-child(2){left:28px}
 .bubble .typingAsset i:nth-child(3){left:37px}
 @media(prefers-reduced-motion:reduce){.bubble .typingAsset i{animation:none}}
+
+/* The Hunter agent replaces the H/ logo: sign-in card, sidebar and welcome screen. */
+.gateCard .mark,.sidebar .brandIcon,.welcome .orb{font-size:0;background:#6f6f6f url('/hunter-ui-assets/images/06-hunter-agent.jpg') 50% 86%/135% no-repeat}
+.gateCard .mark span,.sidebar .brandIcon span,.welcome .orb span{display:none}
