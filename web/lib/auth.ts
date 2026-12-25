@@ -226,3 +226,8 @@ export async function loginWithRecoveryCode(code: string) {
   await issueSession();
   return { authenticated: true };
 }
+
+export async function isPasswordAttemptAllowed(fingerprint: string) {
+  const rows = await tableDb("hunter_password_limits", "GET", `?fingerprint=eq.${fingerprint}&select=locked_until`);
+  return !rows[0]?.locked_until || Date.parse(rows[0].locked_until) <= Date.now();
+}
