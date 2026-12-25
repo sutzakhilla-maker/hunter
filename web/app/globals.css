@@ -76,3 +76,59 @@
 @keyframes navCircleSlide{from{transform:translateX(-5px);opacity:.3}to{transform:translateX(0);opacity:1}}
 .sideItem.active .dot{animation:navCircleSlide .32s ease-out both}
 @media(prefers-reduced-motion:reduce){.sideItem.active .dot{animation:none!important}}
+
+
+/* Neutral graphite theme requested: preserve layout and behavior, remove blue cast. */
+:root{
+  color-scheme:dark;
+  --bg:#777777;
+  --panel:#686868;
+  --panel2:#5d5d5d;
+  --line:#929292;
+  --text:#f2f2f2;
+  --muted:#d0d0d0;
+  --blue:#dedede;
+  --cyan:#c8c8c8;
+}
+html,body{
+  background:#777!important;
+  color:#f2f2f2;
+  font-style:italic;
+}
+body *{font-style:italic!important}
+.gate{background:radial-gradient(ellipse at 50% 42%,#8b8b8b 0%,#686868 70%)!important}
+.gateCard,.sidebar,.main,.composer,.suggestions button,.memoryNav,.memoryCard,
+.memoryCard textarea,.conversationItem.selected,.approvalDialog,.approvalTarget,
+.recoveryGrid code,.deviceRow,.newChat{
+  background-color:#626262!important;
+  border-color:#929292!important;
+}
+.shell{
+  background-color:#777!important;
+  background-image:linear-gradient(rgba(112,112,112,.78),rgba(112,112,112,.78)),url('/hunter-ui-assets/images/01-dashboard-background.jpg')!important;
+  background-position:center;
+  background-size:cover;
+  background-attachment:fixed;
+  background-blend-mode:color,normal;
+}
+.topbar{border-color:#929292!important}
+.sideItem.active{background:#777!important;color:#fff!important}
+.sideItem,.bubble p,.composer textarea,.composer textarea::placeholder,
+.suggestions button,.gate input,.muted,.who,.sideLabel,.online,.lock,
+.disclaimer,.tiny,.topbar,.model,.conversationItem>button:first-child,
+.approvalDialog h2,.approvalTarget span,.memoryToggle,.memoryCard textarea{
+  color:#f0f0f0!important;
+}
+.gate input{background:#565656!important;border-color:#a0a0a0!important}
+.gate button,.composer button,.approvalButtons button{
+  background:#858585!important;color:#fff!important;border:1px solid #b0b0b0!important
+}
+.mark,.brandIcon,.orb,.avatar,.agentAvatar{
+  background:#777!important;border-color:#aaa!important;color:#fff!important
+}
+.error{background:#555!important;border-color:#aaa!important;color:#fff!important}
+.composer:focus-within,.gate input:focus{border-color:#e0e0e0!important;box-shadow:0 0 0 2px #ffffff20,0 0 18px #ffffff22!important}
+.folderAsset{filter:grayscale(1)}
+.typingAsset{filter:grayscale(1)}
+.agentBody,.agentShadow{filter:grayscale(1)}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
