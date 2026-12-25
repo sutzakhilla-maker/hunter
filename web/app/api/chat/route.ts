@@ -101,8 +101,8 @@ async function handle(req: NextRequest, emit: Emit) {
     if (urlMatch) {
       const rawUrl = urlMatch[0].replace(/[),.;!?]+$/, "");
       const suppliedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-      emit("Opening the live website and reading its rendered page...");
-      try { websiteContext = await inspectWebsite(suppliedUrl); }
+      emit("Starting a crawl of the website and its internal pages...");
+      try { websiteContext = await inspectWebsite(suppliedUrl, emit); }
       catch (e) { websiteContext = "Website inspection failed: " + (e instanceof Error ? e.message : "unknown error"); }
     }
     const auditIntent = lastUser.match(/^\s*(?:please\s+)?(?:audit|assess|research|investigate|review)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:\s+(?:for|security|protocol|exchange|company|project))?\s*[?.!]?\s*$/i)
