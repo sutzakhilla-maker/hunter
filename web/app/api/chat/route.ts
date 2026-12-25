@@ -155,7 +155,7 @@ async function handle(req: NextRequest, emit: Emit) {
         emit("Firecrawl crawl failed; switching to Brave Search fallback...");
         try {
           const hostname = new URL(suppliedUrl).hostname;
-          researchContext = await researchTarget(hostname);
+          researchContext = await researchWeb(hostname, emit);
           websiteContext = [
             `Firecrawl website crawl failed: ${crawlError}` ,
             `Brave Search fallback research for ${hostname}:`,
