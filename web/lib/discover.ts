@@ -184,7 +184,7 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
   let used = 0;
   const evidence = normalized.map((page: any, index: number) => {
     const heading = [
-      `PAGE ${index + 1}: ${page.url || "(URL unavailable")}`,
+      `PAGE ${index + 1}: ${page.url || "(URL unavailable)"}`,
       page.title ? "Title: " + page.title : "",
       page.description ? "Description: " + page.description : "",
       page.statusCode ? "HTTP status: " + page.statusCode : ""
