@@ -144,6 +144,13 @@ export async function revokeAuthenticator() {
   await endSession();
 }
 
+export async function resetAuthenticatorForSetup() {
+  await db("PATCH", "?id=eq.1", { totp_secret: null, pending_secret: null, totp_enabled: false, failed_attempts: 0, locked_until: null });
+  await tableDb("hunter_recovery_codes", "DELETE", "?used_at=is.null");
+  await tableDb("hunter_trusted_devices", "PATCH", "?revoked_at=is.null", { revoked_at: new Date().toISOString() });
+  await clearTrustedDeviceCookie();
+}
+
 
 const DEVICE_COOKIE = "hunter_trusted_device";
 async function tableDb(table: string, method = "GET", query = "", body?: unknown) {
