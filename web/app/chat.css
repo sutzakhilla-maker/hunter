@@ -33,3 +33,14 @@
 /* Fonts: Chakra Petch for text, Share Tech Mono for labels (loaded in layout.tsx). */
 html body{font-family:var(--font-ui),Arial,sans-serif}
 body .eyebrow,body .tiny,body .brand small,body .sideLabel,body .mutedItem em,body .online,body .topbar,body .who,body .composeFoot,body .disclaimer,body .recoveryGrid code,body .deviceRow small,body .memoryMeta,body .activityLog{font-family:var(--font-code),monospace}
+
+
+/* Collapsible memory manager: collapse to a small floating dock without blocking the workspace. */
+.memoryHeading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.memoryHeading h2{margin-top:4px}
+.memoryCollapse{flex:0 0 auto;min-width:34px;font-size:20px;line-height:1}
+.memoryDock{position:fixed;z-index:70;right:22px;bottom:22px;display:flex;align-items:center;gap:10px;padding:10px 12px;background:#202020;border:1px solid #4a4a4a;border-radius:12px;box-shadow:0 12px 40px #0009;color:#ededed;font-size:12px}
+.memoryDockIcon{color:#c9c9c9;font-size:17px}
+.memoryDock button{margin:0;padding:6px 9px}
+.memoryBackdrop{z-index:65}
+@media(max-width:600px){.memoryDock{right:10px;bottom:10px;left:10px;justify-content:space-between;gap:6px;padding:8px}.memoryDock button{font-size:10px;padding:6px}}
