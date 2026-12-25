@@ -5,3 +5,4 @@ __pycache__/
 scope.json
 node_modules/
 .next/
+web/public/hunter-ui-assets/
