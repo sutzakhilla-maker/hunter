@@ -1,7 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
+import { AgentAvatar, JobActivity, TypingDots, readReply, useJobs } from "./activity";
+import "./chat.css";
 
 type Message = { role: "user" | "assistant"; content: string };
 type AuthStage = "password" | "setup" | "totp" | "recovery";
@@ -34,6 +36,14 @@ export default function Home() {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [memorySettings, setMemorySettings] = useState({ enabled: true, auto_save: true });
   const [memoryBusy, setMemoryBusy] = useState(false);
+  const [activity, setActivity] = useState("");
+  const { jobs, track, stale } = useJobs(unlocked);
+  const endRef = useRef<HTMLDivElement>(null);
+  const lastJob = jobs[jobs.length - 1];
+
+  useEffect(() => {
+    if (messages.length) endRef.current?.scrollIntoView({ block: "nearest" });
+  }, [messages.length, activity, lastJob?.status, lastJob?.steps.length]);
 
   useEffect(() => {
     fetch("/api/auth", { cache: "no-store" }).then(r => r.json()).then(d => setUnlocked(!!d.authenticated)).catch(() => {});
@@ -166,20 +176,21 @@ export default function Home() {
     setMessages(next); setDraft(""); setBusy(true); setError("");
     try {
       const isCommand = text.startsWith("/");
+      setActivity(isCommand ? "Running the command..." : "Sending...");
       const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
         body: JSON.stringify(isCommand ? { text } : { conversationId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Request failed");
+      const data = await readReply(res, setActivity);
       setMessages([...next, { role: "assistant", content: data.reply }]);
       if (typeof data.conversationId === "string") setConversationId(data.conversationId);
       if (!isCommand) refreshConversations();
+      if (typeof data.job?.id === "string") track(data.job.id);
       if (data.approvalRequest && typeof data.approvalRequest.id === "string") setApproval(data.approvalRequest as ApprovalRequest);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setMessages(next);
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setActivity(""); }
   }
 
   if (!unlocked) return (
@@ -229,13 +240,13 @@ export default function Home() {
         <div className="conversationList">{conversations.map(item => <div className={"conversationItem" + (conversationId === item.id ? " selected" : "")} key={item.id}><button onClick={() => openConversation(item.id)} title={item.title}>{item.title}</button><button className="deleteConversation" onClick={() => deleteConversation(item.id)} aria-label="Delete conversation">×</button></div>)}</div>
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
-        <div className="sideItem mutedItem"><img className="folderAsset" src="/hunter-ui-assets/images/05-report-folder.jpg" alt="" /><span>Findings</span><em>Coming next</em></div>
+        <div className="sideItem mutedItem"><span className="folderAsset" aria-hidden="true" /><span>Findings</span><em>Coming next</em></div>
         <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
       <section className="main">
         <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
-          {messages.length === 0 ? <div className="welcome">
+          {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
             <div className="orb">H<span>/</span></div>
             <p className="eyebrow">AUTONOMOUS SECURITY RESEARCH</p>
             <h2>Hunt for weaknesses.<br/><span>Prove them with evidence.</span></h2>
@@ -243,7 +254,12 @@ export default function Home() {
             <div className="suggestions">
               {["Audit Binance","Research OKX security","Review this repository for vulnerabilities"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
             </div>
-          </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className={m.role === "user" ? "avatar userAvatar" : "avatar agentAvatar"}>{m.role === "user" ? "YOU" : <><img className="agentShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="agentBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></>}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant thinking"><div className="avatar agentAvatar"><img className="agentShadow" src="/hunter-ui-assets/agent/hunter-shadow.png" alt="" /><img className="agentBody" src="/hunter-ui-assets/agent/hunter-body.png" alt="" /></div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing"><span className="typingLabel">Thinking</span><span className="typingAsset" aria-label="Hunter is typing"><i/><i/><i/></span></p></div></article>}</div>}
+          </div> : <div className="messages">
+            {messages.map((m,i) => <article className={m.role} key={i}>{m.role === "user" ? <div className="avatar userAvatar">YOU</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}
+            <JobActivity jobs={jobs} stale={stale} />
+            {busy && <article className="assistant thinking"><AgentAvatar /><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing" role="status"><span className="typingLabel">{activity}</span><TypingDots /></p></div></article>}
+            <div ref={endRef} />
+          </div>}
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}

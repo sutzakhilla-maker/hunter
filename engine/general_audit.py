@@ -3,6 +3,7 @@ No dependency installation, project scripts, network access, or source mutation.
 """
 import os, re, sys, time
 from pathlib import Path
+from progress import report as progress
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "__pycache__"}
@@ -43,23 +44,31 @@ def main():
         raise SystemExit("Target must be a directory under targets/.")
     if any(p.is_symlink() for p in target.rglob("*")):
         raise SystemExit("Refusing target containing symlinks.")
+    files = list(source_files(target))
+    folders = sorted({p.relative_to(target).parts[0] for p in files if len(p.relative_to(target).parts) > 1})
+    progress("Looking through the project structure: " + (", ".join(folders[:6]) or "top level only"))
     tech = []
     for language, patterns in MANIFESTS.items():
         if any(list(target.glob(pattern)) for pattern in patterns):
             tech.append(language)
-    for path in source_files(target):
+    for path in files:
         if EXT[path.suffix.lower()] not in tech:
             tech.append(EXT[path.suffix.lower()])
     if not tech:
         tech = ["Unknown / source-only"]
     findings = []
-    for path in source_files(target):
+    progress(f"Scanning {len(files)} source files for risky patterns...")
+    analysed = 0
+    for index, path in enumerate(files, 1):
+        if len(files) >= 40 and index % (len(files) // 4) == 0 and index < len(files):
+            progress(f"Reading the source files: {index} of {len(files)}...")
         try:
             if path.stat().st_size > 1000000:
                 continue
             lines = path.read_text(errors="ignore").splitlines()
         except OSError:
             continue
+        analysed += 1
         for number, line in enumerate(lines, 1):
             for severity, title, pattern in RULES:
                 if pattern.search(line):
@@ -69,6 +78,7 @@ def main():
                 break
         if len(findings) >= 300:
             break
+    progress(f"Checking the results: {len(findings)} unverified observation(s) in {analysed} files.")
     report = ["# Hunter defensive source review", "Target: " + target.name,
               "Instruction: " + " ".join(sys.argv[2:]), "Detected technologies: " + ", ".join(tech), "",
               "Pattern matches are unverified observations, not confirmed vulnerabilities."]
@@ -82,6 +92,7 @@ def main():
     out = ROOT / "runs" / (time.strftime("%Y%m%d-%H%M%S") + "-general-" + target.name)
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.md").write_text("\n".join(report) + "\n")
+    progress("Source review complete. No tests or dependency installs were run.")
     print("Detected: " + ", ".join(tech))
     print("Heuristic observations: " + str(len(findings)))
     print("Report: " + str((out / "report.md").relative_to(ROOT)))

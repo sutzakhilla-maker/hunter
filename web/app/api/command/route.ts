@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { splitActivity } from "../../../lib/activity";
 import { discover } from "../../../lib/discover";
 import { hasSession } from "../../../lib/auth";
 
@@ -20,7 +21,7 @@ async function db(path: string, method = "GET", body?: unknown) {
   if(!r.ok) throw new Error(`Hunter storage returned ${r.status}. Apply the required Supabase migrations.`);
   return r.json();
 }
-async function run(text: string): Promise<{reply:string; approvalRequest?:{id:string;target:string;instruction:string}}> {
+async function run(text: string): Promise<{reply:string; job?:{id:string;target:string;status:string}; approvalRequest?:{id:string;target:string;instruction:string}}> {
   const [cmd,...rest]=text.trim().split(/\s+/);
   if(cmd==="/find"){
     const tag=rest.find(w=>w.startsWith("@"));
@@ -33,15 +34,17 @@ async function run(text: string): Promise<{reply:string; approvalRequest?:{id:st
     const access=await db("hunter_codespace_access?id=eq.1&select=mode");
     const persistent=access[0]?.mode==="always";
     const [job]=await db("hunter_jobs","POST",{target_name:target,instruction,status:persistent?"queued":"awaiting_approval",access_grant_type:persistent?"always":"none"});
-    if(persistent) return {reply:`Queued approved job ${job.id.slice(0,8)} for targets/${target}. The worker will still verify the local scope before running.`};
-    return {reply:`Hunter needs permission to use the Codespace for this job on targets/${target}.`,approvalRequest:{id:job.id,target,instruction}};
+    if(persistent) return {reply:`Queued approved job ${job.id.slice(0,8)} for targets/${target}. The worker will still verify the local scope before running.`,job:{id:job.id,target,status:"queued"}};
+    return {reply:`Hunter needs permission to use the Codespace for this job on targets/${target}.`,approvalRequest:{id:job.id,target,instruction},job:{id:job.id,target,status:"awaiting_approval"}};
   }
   if(cmd==="/jobs"||cmd==="/report"){
     const jobs:any[]=await db("hunter_jobs?order=created_at.desc&limit=20");
     if(cmd==="/jobs") return {reply:jobs.map(j=>`${j.id.slice(0,8)}  ${j.status}  ${j.target_name}: ${j.instruction}`).join("\n")||"No jobs yet."};
     const job=rest[0]&&jobs.find(j=>j.id.startsWith(rest[0]));
     if(!job) return {reply:"No recent job with that id. Try /jobs."};
-    return {reply:`${job.status}\n\n${job.result||"No report yet."}\n\nReview findings before disclosure or action.`};
+    const {report,steps}=splitActivity(job.result);
+    if(job.status!=="done") return {reply:`${job.status}\n\n${report||steps[steps.length-1]||"No report yet."}`};
+    return {reply:`${report||"No report."}\n\nReview findings before disclosure or action.`};
   }
   return {reply:HELP};
 }

@@ -3,6 +3,7 @@ Finds, proves (offline, local LiteSVM), fixes and retests. Never edits your orig
 import difflib, json, os, shutil, subprocess, sys, time, tomllib, urllib.request, uuid
 from pathlib import Path
 from persistence import save_run
+from progress import report as progress
 from guard import authorised, find_symlinks, is_anchor
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,6 +59,7 @@ def main():
         raise SystemExit(__doc__)
     target = (ROOT / sys.argv[1]).resolve()
     instruction = sys.argv[2] if len(sys.argv) > 2 else "Audit all value-moving instructions."
+    progress("Checking the repository...")
     if not authorised(ROOT, target):
         raise SystemExit("Not authorised in scope.json. Run research.py prepare, or add it with authorisation owner or bounty.")
     links = find_symlinks(target)
@@ -71,6 +73,7 @@ def main():
         result = subprocess.run([sys.executable, "engine/general_audit.py", sys.argv[1], instruction], cwd=ROOT)
         raise SystemExit(result.returncode)
     manifests = [m for m in manifests if is_anchor(m)]
+    progress("Looking through the project structure: " + ", ".join(m.parent.name for m in manifests[:5]))
 
     started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     run = ROOT / "runs" / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])
@@ -84,17 +87,22 @@ def main():
     pkg = toml["package"]["name"]
     lib = toml.get("lib", {}).get("name", pkg.replace("-", "_"))
     original = {str(p.relative_to(target)): p.read_text() for p in (target / crate / "src").rglob("*.rs")}
+    progress(f"Reading the source files: {len(original)} Rust file(s) in {crate}")
     build = f"cargo build-sbf --manifest-path {crate}/Cargo.toml"
 
     print("Preparing (downloads dependencies, network on)...")
+    progress("Installing dependencies and building the program...")
     have = toml.get("dev-dependencies", {})
     missing = [d for d in ("litesvm", "solana-sdk") if d not in have]
     add = f"cargo add -p {pkg} --dev {' '.join(missing)} && " if missing else ""
     code, log = docker(work, f"{add}{build} && cargo test -p {pkg} --no-run", network=True, timeout=3600)
     if code:
+        progress("Dependency install or build failed.")
         (run / "prepare.log").write_text(log)
         raise SystemExit(f"Build failed. See {run}/prepare.log\n{log[-2000:]}")
+    progress("Running the tests...")
     baseline = docker(work, f"{build} && cargo test -p {pkg}")[0] == 0
+    progress("Existing tests passed." if baseline else "Existing tests failed before any changes.")
 
     source = "\n\n".join(f"=== {name}\n" + "\n".join(f"{i}: {l}" for i, l in enumerate(text.splitlines(), 1))
                          for name, text in original.items())[:200_000]
@@ -109,9 +117,11 @@ def main():
     system = docs("SYSTEM.md", "SAFETY.md", "METHOD.md", "CHECKLIST.md", "CREATIVE.md")
 
     print("Hunting...")
+    progress("Checking the smart contracts for vulnerabilities...")
     hyps = call(system, f"Instruction from owner: {instruction}\nPast results:\n{lessons}\nSource:\n{source}\n"
                 'Return {"hypotheses":[{"title":"","severity":"","invariant":"","path":"","evidence":""}]} '
                 "with up to 3, best first. An empty list is allowed.").get("hypotheses", [])[:3]
+    progress(f"{len(hyps)} possible issue(s) to test.")
 
     report = [f"# Hunt report: {target.name}", f"Instruction: {instruction}",
               f"Existing tests before changes: {'passed' if baseline else 'FAILED'}"]
@@ -124,6 +134,7 @@ def main():
     for n, h in enumerate(hyps, 1):
         title = str(h.get("title", "untitled"))
         print(f"[{n}/{len(hyps)}] testing: {title}")
+        progress(f"Writing and running a test for issue {n} of {len(hyps)}...")
         test_rel = f"{crate}/tests/hunt_{n}.rs"
         run_test = f"{build} && cargo test -p {pkg} --test hunt_{n}"
         status, test, out = "test could not be built or run", "", ""
@@ -143,6 +154,7 @@ def main():
                 break
         verdict, patch = "", ""
         if status == "reproduced":
+            progress("Found something worth checking. Getting a second review...")
             check = call(docs("SKEPTIC.md", "SAFETY.md"),
                          f"Claim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
                          'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
@@ -151,6 +163,7 @@ def main():
             print("    reproduced, fixing...")
             status, fix_out = "reproduced, fix FAILED", ""
             for _ in range(3):
+                progress("Editing a copy of the code to fix it...")
                 files = call(system, f"Fix the root cause.\nHypothesis: {json.dumps(h)}\nSource:\n{source}\n"
                              f"Test (do not change):\n{test}\nLast output:\n{fix_out[-6000:]}\n"
                              f'Return {{"files":{{"{crate}/src/lib.rs":"FULL new file content"}}}} '
@@ -161,6 +174,7 @@ def main():
                 for name, text in {**original, **files}.items():
                     safe_write(work, name, text)
                 safe_write(work, test_rel, test)
+                progress("Running checks on the fix...")
                 code, fix_out = docker(work, run_test)
                 if code == 0 and "test invariant ... ok" in fix_out and "test sanity ... ok" in fix_out:
                     if baseline and docker(work, f"{build} && cargo test -p {pkg}")[0] != 0:
@@ -174,6 +188,7 @@ def main():
         (work / test_rel).unlink(missing_ok=True)
         for name, text in original.items():
             safe_write(work, name, text)
+        progress(f"Issue {n}: {status}.")
         report += [f"\n## {n}. {title}", f"Severity (model estimate): {h.get('severity')}", f"Result: {status}",
                    f"Invariant: {h.get('invariant')}", f"Path: {h.get('path')}", f"Evidence: {h.get('evidence')}"]
         if verdict:
@@ -187,6 +202,7 @@ def main():
             f.write(json.dumps({"title": title, "result": status}) + "\n")
         (run / "report.md").write_text("\n".join(report))
 
+    progress("Writing up the results...")
     final_report = "\n".join(report + ([] if hyps else ["\nNo hypotheses."]))
     report_file = run / "report.md"
     report_file.write_text(final_report)

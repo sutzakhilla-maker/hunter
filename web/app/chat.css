@@ -1,0 +1,32 @@
+/* Chat hub layout: Hunter on the left, you on the right. Uses the existing palette. */
+.messages article.user{flex-direction:row-reverse}
+.messages article .bubble{max-width:min(80%,620px);background:var(--panel);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:9px 13px 11px}
+.messages article.user .bubble{background:#13243a;border-color:#294765;border-radius:14px 4px 14px 14px}
+.messages article.user .who{text-align:right}
+
+/* Live activity */
+.activityLog{list-style:none;margin:0 0 8px;padding:0;font:10px/1.8 'DM Mono',monospace;color:var(--muted);overflow-wrap:anywhere}
+.messages .bubble p.activityNow{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.messages .bubble p.activityNow.failed,.messages .bubble p.activityNow.rejected{color:#ffb5bd}
+.messages .bubble p.activityNote{font-size:11px;color:var(--muted)}
+
+/* Crop the folder out of reference 05 so it is visible at icon size. */
+.sideItem .folderAsset{display:inline-block;width:24px;height:19px;flex:0 0 24px;background:url('/hunter-ui-assets/images/05-report-folder.jpg') -39px -25px/101px 76px no-repeat}
+
+/* Frame the bubble in reference 07 and place the animated dots over its dots. */
+.typing span,.activityNow span{animation:none}
+.typing .typingLabel{color:var(--muted)}
+.bubble .typingAsset{position:relative;display:inline-block;width:58px;height:37px;flex:0 0 58px;background-size:150px 150px;background-position:-47px -57px}
+.bubble .typingAsset i{position:absolute;top:11px;width:8px;height:8px}
+.bubble .typingAsset i:nth-child(1){left:19px}
+.bubble .typingAsset i:nth-child(2){left:28px}
+.bubble .typingAsset i:nth-child(3){left:37px}
+@media(prefers-reduced-motion:reduce){.bubble .typingAsset i{animation:none}}
+
+/* The Hunter agent replaces the H/ logo: sign-in card, sidebar and welcome screen. */
+.gateCard .mark,.sidebar .brandIcon,.welcome .orb{font-size:0;background:#6f6f6f url('/hunter-ui-assets/images/06-hunter-agent.jpg') 50% 86%/135% no-repeat}
+.gateCard .mark span,.sidebar .brandIcon span,.welcome .orb span{display:none}
+
+/* Fonts: Chakra Petch for text, Share Tech Mono for labels (loaded in layout.tsx). */
+html body{font-family:var(--font-ui),Arial,sans-serif}
+body .eyebrow,body .tiny,body .brand small,body .sideLabel,body .mutedItem em,body .online,body .topbar,body .who,body .composeFoot,body .disclaimer,body .recoveryGrid code,body .deviceRow small,body .memoryMeta,body .activityLog{font-family:var(--font-code),monospace}

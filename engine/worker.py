@@ -1,6 +1,7 @@
 """Runs only jobs carrying a server-issued Codespace grant.
 Start in the Codespace: python3 engine/worker.py"""
-import json, os, re, subprocess, sys, time, urllib.parse, urllib.request
+import json, os, re, secrets, signal, subprocess, sys, threading, time, urllib.parse, urllib.request
+from collections import deque
 from pathlib import Path
 from guard import authorised
 
@@ -18,21 +19,71 @@ def api(table, method="GET", query="", body=None):
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read() or "[]")
 
-def run_job(job):
+def with_activity(body, steps):
+    """Attach progress steps to the stored result (read by web/lib/activity.ts)."""
+    if not steps:
+        return body[:100000]
+    trailer = "@@ACTIVITY " + json.dumps(steps)
+    return body[:90000] + "\n" + trailer if body else trailer
+
+def stream(args, on_step, timeout):
+    """Run the audit, forwarding its progress lines as they happen."""
+    token = secrets.token_hex(12)
+    marker, tail, timed_out = f"@@{token} ", deque(maxlen=300), threading.Event()
+    p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         errors="replace", start_new_session=True,
+                         env={**os.environ, "HUNTER_PROGRESS_TOKEN": token, "PYTHONUNBUFFERED": "1"})
+
+    def kill():
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def expire():
+        timed_out.set()
+        kill()
+
+    timer = threading.Timer(timeout, expire)
+    timer.start()
+    try:
+        for line in p.stdout:
+            if line.startswith(marker):
+                on_step(json.loads(line[len(marker):]))
+            else:
+                tail.append(line)
+        p.wait()
+    finally:
+        timer.cancel()
+        if p.poll() is None:
+            kill()
+    return p.returncode, "".join(tail), timed_out.is_set()
+
+def run_job(job, on_progress=None):
     name, instruction = job.get("target_name", ""), job.get("instruction", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) or not instruction or len(instruction) > 500:
         return "rejected", "Invalid target name or instruction."
     if not authorised(ROOT, ROOT / "targets" / name):
         return "rejected", f"targets/{name} is not authorised. Prepare it with the owner/bounty basis first."
-    try:
-        p = subprocess.run([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
-                           cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=4*3600)
-    except subprocess.TimeoutExpired:
-        return "failed", "Audit timed out."
-    found = re.search(r"Report: (runs/[\w-]+/report\.md)", p.stdout)
-    if p.returncode or not found:
-        return "failed", (p.stdout + p.stderr)[-3000:]
-    return "done", (ROOT / found.group(1)).read_text()
+    steps = []
+
+    def on_step(message):
+        steps.append(message)
+        del steps[:-40]
+        if on_progress:
+            try:
+                on_progress(list(steps))
+            except (OSError, ValueError) as exc:
+                print("Progress update failed:", exc)
+
+    code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
+                                     on_step, 4*3600)
+    if timed_out:
+        return "failed", with_activity("Audit timed out.", steps)
+    found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)
+    if code or not found:
+        return "failed", with_activity(output[-3000:], steps)
+    return "done", with_activity((ROOT / found.group(1)).read_text(), steps)
 
 def claim_one():
     # A one-time grant is consumed atomically by the queued -> running transition.
@@ -65,7 +116,8 @@ def once():
             if not access or access[0].get("mode") != "always":
                 api("hunter_jobs", "PATCH", f"?id=eq.{ident}&status=eq.running", {"status":"rejected","result":"Persistent Codespace access was revoked before execution."})
                 return True
-        status, result = run_job(job)
+        status, result = run_job(job, lambda steps: api(
+            "hunter_jobs", "PATCH", f"?id=eq.{ident}&status=eq.running", {"result": with_activity("", steps)}))
     except Exception as exc:
         status, result = "failed", str(exc)
     api("hunter_jobs", "PATCH", f"?id=eq.{ident}&status=eq.running", {"status":status,"result":result[:100000]})
