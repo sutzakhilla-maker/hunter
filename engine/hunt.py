@@ -3,6 +3,7 @@ Finds, proves (offline, local LiteSVM), fixes and retests. Never edits your orig
 import difflib, json, os, shutil, subprocess, sys, time, tomllib, urllib.request, uuid
 from pathlib import Path
 from persistence import save_run
+from guard import authorised, find_symlinks, is_anchor
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "hunter-sandbox"
@@ -52,24 +53,23 @@ def safe_write(work, rel, text):
         path.unlink()
     path.write_text(text)
 
-def in_scope(target):
-    f = ROOT / "scope.json"
-    if not f.exists():
-        return False
-    return any((ROOT / t.get("path", "?")).resolve() == target for t in json.loads(f.read_text())["targets"])
-
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     target = (ROOT / sys.argv[1]).resolve()
     instruction = sys.argv[2] if len(sys.argv) > 2 else "Audit all value-moving instructions."
-    if not in_scope(target):
-        raise SystemExit("Not in scope.json. Add this folder only if you own it or a bounty allows it.")
+    if not authorised(ROOT, target):
+        raise SystemExit("Not authorised in scope.json. Run research.py prepare, or add it with authorisation owner or bounty.")
+    links = find_symlinks(target)
+    if links:
+        raise SystemExit("Refusing target with symlinks (they could expose host files): " + ", ".join(links[:5]))
     manifests = sorted(target.glob("programs/*/Cargo.toml"))
     if os.getenv("PROGRAM"):
         manifests = [m for m in manifests if m.parent.name == os.environ["PROGRAM"]]
     if not manifests:
         raise SystemExit("No programs/*/Cargo.toml found.")
+    if not is_anchor(manifests[0]):
+        raise SystemExit("Not an Anchor program. This engine audits Solana/Anchor only.")
 
     started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     run = ROOT / "runs" / (time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])

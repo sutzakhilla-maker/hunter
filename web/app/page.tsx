@@ -19,10 +19,11 @@ export default function Home() {
     const next = [...messages, { role: "user" as const, content: text }];
     setMessages(next); setDraft(""); setBusy(true); setError("");
     try {
-      const res = await fetch("/api/chat", {
+      const isCommand = text.startsWith("/");
+      const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-hunter-password": password },
-        body: JSON.stringify({ messages: next })
+        body: JSON.stringify(isCommand ? { text } : { messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
@@ -67,11 +68,11 @@ export default function Home() {
             <div className="orb">H<span>/</span></div>
             <p className="eyebrow">AUTONOMOUS SECURITY RESEARCH</p>
             <h2>Think like an attacker.<br/><span>Prove it with evidence.</span></h2>
-            <p className="muted intro">Give Hunter a task, discuss an audit, or ask it to reason through a code path. The chat is connected to DeepSeek; repository execution will be connected to the Hunter worker next.</p>
+            <p className="muted intro">Give Hunter a task, discuss an audit, or ask it to reason through a code path. The chat is connected to DeepSeek; type /help for protocol search and audit jobs.</p>
             <div className="suggestions">
-              {["Explain how Hunter's audit engine works","Help me review an Anchor program for access-control flaws","Design a safe test for an unauthorized withdrawal path"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
+              {["/help","/find lending protocols","Design a safe test for an unauthorized withdrawal path"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
             </div>
-          </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
+          </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}

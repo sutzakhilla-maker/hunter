@@ -12,7 +12,10 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import date
 from pathlib import Path
+
+from guard import BASES, find_symlinks, is_anchor
 
 ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT = 45
@@ -104,25 +107,57 @@ def search(query, limit):
         raise RuntimeError("No search results. " + " | ".join(errors))
 
 
-def prepare(repo_url, name):
+def discover(topic, ecosystem, limit):
+    """Search protocols on one ecosystem or all of them. Discovery only, never authorisation."""
+    known = json.loads((ROOT / "web" / "lib" / "ecosystems.json").read_text())
+    if ecosystem != "all" and ecosystem not in known:
+        raise RuntimeError("Unknown ecosystem. Use all or one of: " + ", ".join(known))
+    results, errors = [], []
+    web = f"{topic} {'blockchain' if ecosystem == 'all' else known[ecosystem]} protocol bug bounty"
+    calls = [(ecosystem, brave_search, web), (ecosystem, firecrawl_search, web)]
+    calls += [(n, github_search, f"{topic} {known[n]}") for n in (known if ecosystem == "all" else [ecosystem])]
+    for name, provider, query in calls:
+        try:
+            results += [dict(row, ecosystem=name) for row in provider(query, limit)]
+        except RuntimeError as exc:
+            errors.append(f"{name}: {exc}")
+    print(json.dumps({"topic": topic, "results": results, "provider_errors": errors,
+                      "note": "Only Solana/Anchor code is auditable. Check authorisation before cloning."}, indent=2))
+
+
+def prepare(repo_url, name, basis, policy_url):
     if not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", repo_url):
         raise RuntimeError("Only a direct https://github.com/OWNER/REPO URL is accepted.")
     if not name or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
         raise RuntimeError("Target name must contain only letters, numbers, _ or - (max 48).")
+    if basis not in BASES:
+        raise RuntimeError("--basis must be owner or bounty.")
+    if basis == "bounty" and not (policy_url or "").startswith("https://"):
+        raise RuntimeError("A bounty target needs --policy-url with the https link to its rules.")
+    print(f"You are stating that you may test {repo_url} (basis: {basis}).")
+    if input(f"Type the target name ({name}) to confirm: ").strip() != name:
+        raise RuntimeError("Not confirmed. Nothing was cloned.")
     targets = ROOT / "targets"
     target = targets / name
     if target.exists():
         raise RuntimeError(f"{target.relative_to(ROOT)} already exists; refusing to overwrite it.")
     targets.mkdir(exist_ok=True)
     subprocess.run(["git", "clone", "--depth", "1", repo_url, str(target)], check=True)
+    links = find_symlinks(target)
+    if links:
+        raise RuntimeError("Cloned, but NOT authorised: the repo has symlinks: " + ", ".join(links[:5]))
     scope_path = ROOT / "scope.json"
     scope = json.loads(scope_path.read_text()) if scope_path.exists() else {"targets": []}
     rel = str(target.relative_to(ROOT))
     if any(x.get("path") == rel for x in scope.get("targets", [])):
         raise RuntimeError("Target is already listed in scope.json.")
-    scope.setdefault("targets", []).append({"path": rel, "authorisation": "user-confirmed"})
+    scope.setdefault("targets", []).append({"path": rel, "authorisation": basis, "repo": repo_url,
+                                     "policy_url": policy_url, "confirmed": date.today().isoformat()})
     scope_path.write_text(json.dumps(scope, indent=2) + "\n")
     print(f"Cloned to {rel} and added to scope.json.")
+    if not any(is_anchor(m) for m in target.glob("programs/*/Cargo.toml")):
+        print("No Anchor program found. Hunter cannot audit this repo yet; treat it as research only.")
+        return
     print("Next: docker build -t hunter-sandbox engine")
     print(f"Then: python3 engine/hunt.py {rel} \"Audit value-moving instructions and authority checks.\"")
 
@@ -138,18 +173,26 @@ def main():
     p = sub.add_parser("prepare", help="Clone a repository you are authorised to test and add it to scope.json")
     p.add_argument("github_url")
     p.add_argument("--name", required=True)
+    p.add_argument("--basis", choices=BASES, required=True)
+    p.add_argument("--policy-url")
+    p = sub.add_parser("discover", help="Find protocols across blockchain ecosystems")
+    p.add_argument("topic")
+    p.add_argument("--ecosystem", default="all")
+    p.add_argument("--limit", type=int, default=3)
     args = parser.parse_args()
-    if args.command == "search":
+    if args.command == "discover":
+        discover(args.topic, args.ecosystem, args.limit)
+    elif args.command == "search":
         search(args.query, args.limit)
     elif args.command == "scrape":
         scrape(args.url)
     else:
-        prepare(args.github_url, args.name)
+        prepare(args.github_url, args.name, args.basis, args.policy_url)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (RuntimeError, subprocess.CalledProcessError, OSError, ValueError) as exc:
+    except (RuntimeError, subprocess.CalledProcessError, OSError, ValueError, EOFError) as exc:
         print("Hunter research error:", exc, file=sys.stderr)
         raise SystemExit(1)
