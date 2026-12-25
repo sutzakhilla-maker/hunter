@@ -30,6 +30,26 @@ export async function POST(req: NextRequest) {
       return { role: m.role, content: m.content };
     });
     const lastUser = [...messages].reverse().find(m => m.role === "user")?.content || "";
+    // Natural-language local audit requests must name an already prepared target explicitly.
+    // Merely naming a company/protocol continues to trigger passive research only.
+    const localAudit = lastUser.match(/\\b(?:run|start|perform)\\s+(?:a\\s+)?(?:local\\s+)?audit\\s+(?:on|of)\\s+(?:the\\s+)?target\\s+([A-Za-z0-9_-]{1,48})\\b/i);
+    if (localAudit) {
+      const target = localAudit[1];
+      const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
+      const headers = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" };
+      const accessResponse = await fetch(`${base.replace(/\\/$/, "")}/rest/v1/hunter_codespace_access?id=eq.1&select=mode`, { headers, cache: "no-store" });
+      if (!accessResponse.ok) return NextResponse.json({ error: "Codespace access migration is not applied." }, { status: 503 });
+      const access = await accessResponse.json();
+      const persistent = access[0]?.mode === "always";
+      const queueResponse = await fetch(`${base.replace(/\\/$/, "")}/rest/v1/hunter_jobs`, {
+        method: "POST", headers,
+        body: JSON.stringify({ target_name: target, instruction: lastUser.slice(0, 500), status: persistent ? "queued" : "awaiting_approval", access_grant_type: persistent ? "always" : "none" })
+      });
+      if (!queueResponse.ok) return NextResponse.json({ error: "Could not queue the local audit. Check the Hunter migrations." }, { status: 503 });
+      const jobs = await queueResponse.json(), job = jobs[0];
+      return NextResponse.json({ reply: persistent ? `Queued local audit for targets/${target}. The worker will verify the target's owner/bounty scope before running.` : `Hunter needs permission to use the Codespace for a local audit of targets/${target}.`, approvalRequest: persistent ? undefined : { id: job.id, target, instruction: lastUser.slice(0, 500) } });
+    }
     let researchContext = "";
     const auditIntent = lastUser.match(/\b(?:audit|assess|research|investigate|review|find vulnerabilities in)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:[?.!,]|$)/i);
     if (auditIntent) {
