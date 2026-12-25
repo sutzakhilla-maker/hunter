@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authState, beginSetup, finishSetup, loginWithTotp, endSession, revokeAuthenticator, hasSession } from "../../../lib/auth";
+import { authState, beginSetup, finishSetup, loginWithTotp, endSession, hasSession } from "../../../lib/auth";
 import { timingSafeEqual } from "node:crypto";
 
 export const runtime = "nodejs";
@@ -37,10 +37,6 @@ export async function POST(req: NextRequest) {
     if (body.action === "logout") {
       await endSession();
       return NextResponse.json({ authenticated: false });
-    }
-    if (body.action === "revoke-authenticator") {
-      await revokeAuthenticator();
-      return NextResponse.json({ authenticated: false, revoked: true });
     }
     return NextResponse.json({ error: "Unknown authentication action." }, { status: 400 });
   } catch (error) {
