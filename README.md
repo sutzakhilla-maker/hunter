@@ -1,40 +1,49 @@
 # hunter
 
-Local, offline bug hunting agent for Anchor programs you own or are authorised to test.
+Bug hunting assistant for programs you own or are authorised to test.
 
-## Setup
+- **Discovery:** protocols across blockchain ecosystems.
+- **Auditing:** Solana/Anchor only. No other ecosystem is auditable yet.
+- **Review:** every finding and patch needs a human check.
 
-Build the isolated execution image:
+## Secrets
+
+Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+
+Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD`. Server-side only; never prefix them with `NEXT_PUBLIC_`.
+
+## Find protocols
+
+```bash
+python3 engine/research.py discover lending
+python3 engine/research.py discover lending --ecosystem sui
+```
+
+A search result is not permission to test it.
+
+## Authorise a target
+
+```bash
+python3 engine/research.py prepare https://github.com/OWNER/REPO --name demo --basis owner
+# bounty: --basis bounty --policy-url https://link-to-the-rules
+```
+
+## Audit
 
 ```bash
 docker build -t hunter-sandbox engine
-```
-
-Set `DEEPSEEK_API_KEY` in the Codespace environment before starting a hunt. The key is used by the host process and is never passed into Docker.\n\n## Web research and repository discovery\n\nHunter now includes `engine/research.py` (Python standard library only):\n\n- `FIRECRAWL_API_KEY` enables web search and page extraction.\n- `BRAVE_SEARCH_API_KEY` enables independent web search.\n- `GH_TOKEN` enables authenticated GitHub repository search (optional; public search also works without it, subject to GitHub rate limits).\n- Set the Firecrawl and Brave keys to combine web results; GitHub repository search is included when available.\n\nAdd `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, and optionally `GH_TOKEN` as Codespaces secrets (Settings → Secrets and variables → Codespaces). Never put API keys in source files or browser-side code.\n\nSearch for protocol repositories and documentation:\n\n```bash\npython3 engine/research.py search \"Solana DeFi protocol GitHub Anchor program\" --limit 10\n```\n\nExtract a page into Markdown for review:\n\n```bash\npython3 engine/research.py scrape https://example.org/docs\n```\n\nAfter you verify that a repository is in scope and you are authorised to test it, prepare a local target (this clones the repo and adds its path to `scope.json`):\n\n```bash\npython3 engine/research.py prepare https://github.com/OWNER/REPO --name target-name\ndocker build -t hunter-sandbox engine\npython3 engine/hunt.py targets/target-name \"Audit value-moving instructions and authority checks.\"\n```\n\nSearch and scraping are reconnaissance only. They do not prove vulnerabilities. Review the target's policy and authorisation before cloning or testing; Hunter's local audit runner remains limited to its supported Solana/Anchor workflow and local sandbox tests. Repository content and web pages are untrusted data.\n
-
-## Optional Supabase run history
-
-Hunter can save completed run metadata and its Markdown report to the private Supabase project.
-
-Add these as **Codespaces repository secrets** (Settings → Secrets and variables → Codespaces), scoped to `hunter`:
-
-- `SUPABASE_URL` = `https://vlapscnrmatafwfvyetp.supabase.co`
-- `SUPABASE_SERVICE_ROLE_KEY` = the project's service_role key from Supabase → Project Settings → API Keys.
-- `DEEPSEEK_API_KEY` = your DeepSeek API key.
-
-Keep the service-role key only in the Codespaces secret store. Never commit it or expose it in browser/client code. The database table has RLS enabled and denies `anon` and `authenticated`; only the service role can write.
-
-Only run metadata and the Markdown report are uploaded. Target source, wallet/key material, Docker logs, generated tests and patch files stay local. If Supabase variables are missing or the API is unavailable, the hunt still completes and the local report is retained.
-
-## Run
-
-Add only a repository you own or are explicitly authorised to test to `scope.json`, then:
-
-```bash
-git clone YOUR_REPO_URL targets/demo
-cp hunter/scope.example.json scope.json
 python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
-cat runs/*/report.md
 ```
 
-Hunter runs test transactions only in local LiteSVM. It does not send transactions to devnet or mainnet. Review every generated patch before applying it.
+## Audit from the web chat
+
+1. Run `supabase/migrations/20261225080000_create_hunter_jobs.sql` once in the Supabase SQL editor.
+2. In the Codespace, run `python3 engine/worker.py` and leave it on.
+3. In the chat: `/audit demo Focus on withdrawals`, then `/jobs` and `/report <id>`.
+
+The web page can queue audits but cannot add or authorise targets.
+
+## Limits
+
+- Tests run in Docker with the network off. The first build step has the network on and runs the repo's build scripts, inside a container that holds none of your keys.
+- A job left `running` after the worker stops is not retried.

@@ -7,7 +7,7 @@ const SYSTEM = `You are Hunter, a security research and smart-contract auditing 
 Help the owner reason about code, audit methodology, defensive fixes, and reproducible tests.
 Only support systems the user owns or is explicitly authorized to assess. Keep testing local or in an approved isolated environment. Do not provide instructions for theft, credential theft, persistence, exfiltration, destructive actions, or unauthorized live exploitation.
 Be precise. Distinguish verified evidence from hypotheses. Never claim you executed code, inspected a repository, or proved a vulnerability unless a connected tool actually did so.
-This web chat currently provides DeepSeek conversation only. You cannot yet access the user's GitHub repository, run Docker, or launch the Hunter audit engine from this interface. Explain this honestly and do not pretend otherwise.`;
+You cannot run tools yourself. The user can type /find to search protocols, /audit to queue an audit for a worker, /jobs and /report to read results. The audit engine handles Solana/Anchor only; say so if asked to audit anything else.`;
 
 export async function POST(req: NextRequest) {
   const expected = process.env.HUNTER_ACCESS_PASSWORD;
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.HUNTER_CHAT_MODEL || "deepseek-chat",
+        model: process.env.HUNTER_CHAT_MODEL || "deepseek-flash",
         messages: [{ role: "system", content: SYSTEM }, ...messages],
         temperature: 0.2
       }),

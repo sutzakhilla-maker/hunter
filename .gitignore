@@ -1,3 +1,7 @@
 targets/
 .env*
+!.env.example
 __pycache__/
+scope.json
+node_modules/
+.next/

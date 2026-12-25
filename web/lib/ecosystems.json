@@ -1,0 +1,8 @@
+{
+  "solana": "solana anchor", "ethereum": "ethereum solidity", "arbitrum": "arbitrum", "optimism": "optimism",
+  "base": "base chain", "polygon": "polygon", "bnb": "bnb chain", "avalanche": "avalanche",
+  "zksync": "zksync", "starknet": "starknet cairo", "sui": "sui move", "aptos": "aptos move",
+  "cosmos": "cosmwasm", "polkadot": "polkadot substrate ink", "near": "near protocol", "ton": "ton blockchain",
+  "cardano": "cardano aiken", "stellar": "stellar soroban", "algorand": "algorand", "tron": "tron",
+  "bitcoin": "bitcoin layer2 stacks", "sonic-svm": "sonic svm", "hedera": "hedera", "monero": "monero"
+}
