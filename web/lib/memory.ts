@@ -51,7 +51,8 @@ export async function saveExchange(conversationId: string | null, userText: stri
     { conversation_id: id, role: "user", content: userText.slice(0, 20000) },
     { conversation_id: id, role: "assistant", content: assistantText.slice(0, 20000) }
   ]);
-  await memoryDb("hunter_conversations", "PATCH", `?id=eq.${encodeURIComponent(id)}`, { title: userText.trim().slice(0, 72) || "New conversation", updated_at: new Date().toISOString() });
+  await memoryDb("hunter_conversations", "PATCH", `?id=eq.${encodeURIComponent(id)}&title=eq.New%20conversation`, { title: userText.trim().slice(0, 72) || "New conversation", updated_at: new Date().toISOString() });
+  await memoryDb("hunter_conversations", "PATCH", `?id=eq.${encodeURIComponent(id)}`, { updated_at: new Date().toISOString() });
   return id;
 }
 
