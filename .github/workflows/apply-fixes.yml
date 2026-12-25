@@ -1,0 +1,23 @@
+name: Apply fixes
+on:
+  push:
+    branches: [fix/chats-bubbles]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python3 fix_chats.py && python3 fix_ui.py
+      - run: cd web && npm install && npm run build
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q fix_chats.py fix_ui.py
+          git add web/app web/lib supabase/migrations
+          git commit -m "Keep jobs in their own chat; speech bubbles and progress line"
+          git push
