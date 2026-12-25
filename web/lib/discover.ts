@@ -84,10 +84,10 @@ function validatePublicWebsite(rawUrl: string) {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new Error("Only public HTTP and HTTPS website URLs are supported.");
   }
-  const host = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   // Block non-public address literals. DNS rebinding and redirect protections must
   // also be enforced by the crawler's own egress network policy.
-  const ipv4 = host.match(/^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/);
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
     const octets = ipv4.slice(1).map(Number);
     if (octets.some(n => n > 255) || octets[0] === 0 || octets[0] === 10 ||
@@ -127,7 +127,9 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
       allowSubdomains: false,
       ignoreQueryParameters: true,
       deduplicateSimilarURLs: true,
-      limit: 100,\n      includePaths: ["/**"],\n      excludePaths: ["/logout", "/signout", "/delete", "/admin/**", "/account/**", "/settings/**"],
+      limit: 100,
+      includePaths: ["/**"],
+      excludePaths: ["/logout", "/signout", "/delete", "/admin/**", "/account/**", "/settings/**"],
       maxDiscoveryDepth: 10,
       maxConcurrency: 2,
       delay: 250,
@@ -182,7 +184,7 @@ export async function inspectWebsite(rawUrl: string, onProgress?: (message: stri
 
   const normalized = pages.slice(0, 100).map((page: any) => {
     const metadata = page.metadata || {};
-    const content = typeof page.markdown === "string" ? page.markdown.replace(/\\u0000/g, "").slice(0, 12000) : "";
+    const content = typeof page.markdown === "string" ? page.markdown.replace(/\u0000/g, "").slice(0, 12000) : "";
     return {
       url: String(metadata.sourceURL || metadata.url || page.url || ""),
       title: String(metadata.title || "").slice(0, 240),
