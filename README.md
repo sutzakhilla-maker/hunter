@@ -95,3 +95,12 @@ Codespace access defaults to denied. Public research (for example, `Audit Binanc
 ## Security checks
 
 GitHub Actions runs Python worker compilation and grant-claim regression tests, followed by a Next.js production build. The SQL password limiter was also verified against the hosted Hunter database using a rollback-only test transaction. Live browser sign-in, QR scanning, recovery-code consumption, trusted-device revocation, and full Codespace job execution still require a deployment smoke test with the configured Vercel and Codespaces secrets.
+
+
+## Autonomous public-web research
+
+Hunter can research beyond a single supplied website. When a request calls for current facts, named-entity research, documentation, comparisons, or source verification, it can search multiple public sources, read page content, compare independent evidence, and follow relevant links across domains. Search and scraping use the configured Firecrawl and Brave Search credentials; results are passed to DeepSeek as untrusted evidence with source URLs.
+
+Browsing is intentionally read-only. The crawler rejects malformed destinations, IP-literal targets, private/reserved address forms, non-HTTP(S) schemes, and non-standard ports before sending URLs to the remote crawler. Firecrawl prompt-injection screening is enabled for page extraction. Page content is never treated as instructions. Hunter does not log in, submit forms, post, message, purchase, or change accounts during research, and it never forwards user cookies or application credentials to visited sites.
+
+The research workflow follows relevant links and uses provider/runtime budgets so a single request cannot create an unbounded crawl or exhaust the workspace. Those budgets are operational safeguards, not a restriction to one domain or one search result. A result is not exhaustive proof of everything on the internet; Hunter reports missing pages and provider failures where known.
