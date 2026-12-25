@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authState, beginSetup, finishSetup, loginWithTotp, endSession, revokeAuthenticator } from "../../../lib/auth";
+import { authState, beginSetup, finishSetup, loginWithTotp, endSession, revokeAuthenticator, hasSession } from "../../../lib/auth";
 import { timingSafeEqual } from "node:crypto";
 
 export const runtime = "nodejs";
@@ -47,3 +47,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Authentication failed." }, { status: 400 });
   }
 }
+
+export async function GET() { return NextResponse.json({ authenticated: await hasSession() }); }
