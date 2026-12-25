@@ -76,6 +76,7 @@ export default function Home() {
   async function revokeDevice(id: string) {
     const res = await fetch("/api/devices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
     const data = await res.json(); if (!res.ok) throw new Error(data.error || "Could not revoke device.");
+    if (data.currentDevice) { setUnlocked(false); setShowDevices(false); setStage("password"); setMessages([]); return; }
     await loadDevices();
   }
   async function logout() {
