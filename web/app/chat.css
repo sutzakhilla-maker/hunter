@@ -1,7 +1,10 @@
 /* Chat hub layout: Hunter on the left, you on the right. Uses the existing palette. */
 .messages article.user{flex-direction:row-reverse}
-.messages article .bubble{max-width:min(80%,620px);background:var(--panel);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:9px 13px 11px}
-.messages article.user .bubble{background:#13243a;border-color:#294765;border-radius:14px 4px 14px 14px}
+/* Standalone chat bubbles: compact speech shapes, not oversized message panels. */
+.messages article .bubble{width:fit-content;max-width:min(80%,620px);background:#292929;border:1px solid #454545;border-radius:3px 16px 16px 16px;padding:8px 12px 9px;box-shadow:0 2px 8px #0002}
+.messages article.user .bubble{background:#353535;border-color:#555;border-radius:16px 3px 16px 16px}
+.messages article .bubble p{margin:0}
+.messages article .who{margin:1px 0 6px}
 .messages article.user .who{text-align:right}
 
 /* Live activity */
