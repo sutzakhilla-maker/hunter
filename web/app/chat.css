@@ -26,3 +26,7 @@
 /* The Hunter agent replaces the H/ logo: sign-in card, sidebar and welcome screen. */
 .gateCard .mark,.sidebar .brandIcon,.welcome .orb{font-size:0;background:#6f6f6f url('/hunter-ui-assets/images/06-hunter-agent.jpg') 50% 86%/135% no-repeat}
 .gateCard .mark span,.sidebar .brandIcon span,.welcome .orb span{display:none}
+
+/* Fonts: Chakra Petch for text, Share Tech Mono for labels (loaded in layout.tsx). */
+html body{font-family:var(--font-ui),Arial,sans-serif}
+body .eyebrow,body .tiny,body .brand small,body .sideLabel,body .mutedItem em,body .online,body .topbar,body .who,body .composeFoot,body .disclaimer,body .recoveryGrid code,body .deviceRow small,body .memoryMeta,body .activityLog{font-family:var(--font-code),monospace}
