@@ -187,7 +187,7 @@ async function handle(req: NextRequest, emit: Emit) {
 
     const wantsPublicResearch = !githubMatch && (
       Boolean(urlMatch) ||
-      /\b(search (?:the )?web|look up|find online|browse|research|investigate|latest|current|today|this week|recent|news|documentation|docs|compare|sources|verify)\b/i.test(lastUser)
+      /\b(search (?:the )?web|look up|find online|browse|research|investigate|latest|current|today|this week|recent|news|documentation|docs|compare|sources|verify|who is|what is|where is|when did|price|market cap)\b/i.test(lastUser)
     );
     if (wantsPublicResearch && !auditIntent && !urlMatch) {
       emit("Researching the public web across multiple sources and following relevant links...");
