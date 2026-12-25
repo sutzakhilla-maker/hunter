@@ -65,6 +65,17 @@ def run_job(job, on_progress=None):
         return "rejected", "Invalid target name or instruction."
     # First-party self-inspection is reachable only through the same server-issued
     # job grant/approval queue and is restricted to disposable OpenHands snapshots.
+    if instruction.startswith("PREPARE "):
+        parts = instruction.split()
+        if job.get("grant") != "once" or len(parts) != 3 or name == "hunter-self":
+            return "rejected", "Preparing a target needs a fresh Allow once approval."
+        p = subprocess.run([sys.executable, "engine/research.py", "prepare", parts[1], "--name", name,
+                            "--basis", "bounty", "--policy-url", parts[2]], cwd=ROOT, input=name + "\n",
+                           capture_output=True, text=True, timeout=600,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        if p.returncode:
+            return "failed", (p.stdout + p.stderr)[-2000:]
+        return "done", f"targets/{name} is ready. Now ask: Run a local audit on target {name} using OpenHands: what to check."
     is_self = name == "hunter-self"
     target = ROOT if is_self else ROOT / "targets" / name
     if not is_self and not authorised(ROOT, target):
@@ -131,6 +142,7 @@ def once():
             if not access or access[0].get("mode") != "always":
                 api("hunter_jobs", "PATCH", f"?id=eq.{ident}&status=eq.running", {"status":"rejected","result":"Persistent Codespace access was revoked before execution."})
                 return True
+        job["grant"] = grant
         status, result = run_job(job, lambda steps: api(
             "hunter_jobs", "PATCH", f"?id=eq.{ident}&status=eq.running", {"result": with_activity("", steps)}))
     except Exception as exc:

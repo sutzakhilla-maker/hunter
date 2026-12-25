@@ -112,6 +112,23 @@ async function handle(req: NextRequest, emit: Emit) {
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* Queue remains valid if history storage is unavailable. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target: "hunter-self" }, approvalRequest: persistent ? undefined : { id: job.id, target: "hunter-self", instruction } });
     }
+    const prep = lastUser.match(/^\s*prepare\s+([A-Za-z0-9_-]{1,48})\s+for\s+audit\b/i);
+    if (prep) {
+      const target = prep[1].toLowerCase();
+      const [repo, rules] = (lastUser.match(/https:\/\/[^\s<>"']+/g) || []).map(u => u.replace(/[),.;!?]+$/, ""));
+      if (!rules || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return NextResponse.json({ reply: "Send: Prepare NAME for audit, then the GitHub repo link, then the bounty rules link.", conversationId });
+      const instruction = `PREPARE ${repo} ${rules}`;
+      if (instruction.length > 500) return NextResponse.json({ error: "Those links are too long." }, { status: 400 });
+      const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
+      const queued = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`, {
+        method: "POST", headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" },
+        body: JSON.stringify({ target_name: target, instruction, status: "awaiting_approval", access_grant_type: "none" })
+      });
+      if (!queued.ok) return NextResponse.json({ error: "Could not queue the job." }, { status: 503 });
+      const [job] = await queued.json();
+      return NextResponse.json({ reply: "Open the rules link and check they cover this repo. Then tap Allow once.", conversationId, job: { id: job.id, target }, approvalRequest: { id: job.id, target, instruction } });
+    }
     const localAudit = lastUser.match(/\b(?:run|start|perform)\s+(?:a\s+)?(?:local\s+)?audit\s+(?:on|of)\s+(?:the\s+)?target\s+([A-Za-z0-9_-]{1,48})\b/i);
     if (localAudit) {
       const target = localAudit[1];
