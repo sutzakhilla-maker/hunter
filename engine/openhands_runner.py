@@ -149,7 +149,7 @@ def run_openhands(target: Path, instruction: str, progress=None) -> str:
             say("Collecting the proposed changes for Hunter review...")
             result_archive = tmp / "result.tar.gz"
             packed = workspace.execute_command(
-                "tar -czf /workspace/result.tar.gz -C /workspace/project ."
+                "tar -czf /workspace/result.tar.gz --exclude=node_modules --exclude=.next --exclude=.venv --exclude=target -C /workspace/project ."
             )
             if packed.exit_code != 0:
                 raise RuntimeError("OpenHands completed but the result snapshot could not be packaged.")
@@ -159,11 +159,15 @@ def run_openhands(target: Path, instruction: str, progress=None) -> str:
             result_dir = tmp / "result"
             result_dir.mkdir()
             with tarfile.open(result_archive, "r:gz") as tar:
+                members = []
                 for member in tar.getmembers():
                     p = Path(member.name)
-                    if p.is_absolute() or ".." in p.parts or member.issym() or member.islnk():
+                    if p.is_absolute() or ".." in p.parts:
                         raise RuntimeError("Rejected unsafe path in OpenHands result archive.")
-                tar.extractall(result_dir, filter="data")
+                    # Links and special files are never unpacked.
+                    if member.isfile() or member.isdir():
+                        members.append(member)
+                tar.extractall(result_dir, members=members, filter="data")
             after = _file_map(result_dir)
             changes = []
             for name in sorted(set(before) | set(after)):
