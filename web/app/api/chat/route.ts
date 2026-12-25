@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { inspectWebsite, readDocumentationExports, researchTarget } from "../../../lib/discover";
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
@@ -169,9 +169,9 @@ async function handle(req: NextRequest, emit: Emit) {
         model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro",
         messages: [{ role: "system", content: SYSTEM + (context ? "\n\n" + context : "") }, ...messages],
         temperature: 0.2,
-        max_tokens: wantsDetail ? 6000 : 1200
+        max_tokens: wantsDetail ? 4500 : 1200
       }),
-      signal: AbortSignal.timeout(55000)
+      signal: AbortSignal.timeout(38000)
     });
     const data = await response.json();
     if (!response.ok) return NextResponse.json({ error: data.error?.message || "DeepSeek request failed." }, { status: 502 });
@@ -181,7 +181,7 @@ async function handle(req: NextRequest, emit: Emit) {
     let savedConversationId = conversationId;
     try {
       savedConversationId = await saveExchange(conversationId, lastUser, reply);
-      if (savedConversationId) await extractAndSaveMemories(savedConversationId, lastUser, reply);
+      if (savedConversationId) after(async () => {\n        try { await extractAndSaveMemories(savedConversationId!, lastUser, reply); }\n        catch (error) { console.error("Hunter background memory extraction failed:", error); }\n      });
     } catch (e) {
       console.error("Hunter conversation persistence failed:", e);
     }
