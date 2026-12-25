@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";\nimport QRCode from "qrcode";
+import { FormEvent, useEffect, useState } from "react";
+import QRCode from "qrcode";
 
 type Message = { role: "user" | "assistant"; content: string };
 type AuthStage = "password" | "setup" | "totp" | "recovery";
