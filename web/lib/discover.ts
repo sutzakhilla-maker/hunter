@@ -260,7 +260,7 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
   if (!cleanQuery) return "No research query was supplied.";
 
   const headers = key ? { Authorization: "Bearer " + key, "Content-Type": "application/json" } : null;
-  const documentationIntent = /\\b(documentation|docs|api reference|developer guide|sdk|openapi|swagger|integration guide)\\b/i.test(cleanQuery);
+  const documentationIntent = /\b(documentation|docs|api reference|developer guide|sdk|openapi|swagger|integration guide)\b/i.test(cleanQuery);
   const queries = [
     cleanQuery,
     cleanQuery + " official documentation",
@@ -317,7 +317,7 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
     const links = Array.isArray(item.links) ? item.links : [];
     const orderedLinks = documentationIntent
       ? [...links].sort((a: any, b: any) => {
-          const score = (entry: any) => /\\/(docs?|documentation|developers?|api|reference|guides?|sdk)(\\/|$)/i.test(String(typeof entry === "string" ? entry : entry?.url || "")) ? 0 : 1;
+          const score = (entry: any) => /\/(docs?|documentation|developers?|api|reference|guides?|sdk)(\/|$)/i.test(String(typeof entry === "string" ? entry : entry?.url || "")) ? 0 : 1;
           return score(a) - score(b);
         })
       : links;
