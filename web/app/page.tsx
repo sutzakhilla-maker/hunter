@@ -48,11 +48,21 @@ export default function Home() {
       if (stage === "password") {
         const data = await auth("start", { password });
         setPassword("");
-        if (data.stage === "setup") { setSecret(data.secret); setStage("setup"); }
+        if (data.authenticated) { setUnlocked(true); return; }
+        if (data.stage === "setup") { setSecret(data.secret); setOtpUri(data.uri); setStage("setup"); }
         else setStage("totp");
+      } else if (stage === "setup") {
+        const data = await auth("verify-setup", { code });
+        setCode(""); setSecret(""); setOtpUri("");
+        const generated = Array.isArray(data.recoveryCodes) ? data.recoveryCodes : [];
+        if (generated.length) setRecoveryCodes(generated);
+        else setUnlocked(true);
+      } else if (stage === "recovery") {
+        await auth("verify-login", { recoveryCode: code });
+        setCode(""); setUnlocked(true);
       } else {
-        await auth(stage === "setup" ? "verify-setup" : "verify-login", { code });
-        setCode(""); setSecret(""); setUnlocked(true);
+        await auth("verify-login", { code });
+        setCode(""); setUnlocked(true);
       }
     } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
     finally { setBusy(false); }
