@@ -109,7 +109,22 @@ async function handle(req: NextRequest, emit: Emit) {
       const suppliedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
       emit("Starting a crawl of the website and its internal pages...");
       try { websiteContext = await inspectWebsite(suppliedUrl, emit); }
-      catch (e) { websiteContext = "Website inspection failed: " + (e instanceof Error ? e.message : "unknown error"); }
+      catch (e) {
+        const crawlError = e instanceof Error ? e.message : "unknown error";
+        emit("Firecrawl crawl failed; switching to Brave Search fallback...");
+        try {
+          const hostname = new URL(suppliedUrl).hostname;
+          researchContext = await researchTarget(hostname);
+          websiteContext = [
+            `Firecrawl website crawl failed: ${crawlError}` ,
+            `Brave Search fallback research for ${hostname}:`,
+            researchContext,
+            "Fallback limitation: Brave Search provides indexed results and links, not a complete page-by-page crawl."
+          ].join("\n\n");
+        } catch (fallbackError) {
+          websiteContext = `Website crawl failed: ${crawlError}. Brave fallback also failed: ${fallbackError instanceof Error ? fallbackError.message : "unknown error"}.`;
+        }
+      }
     }
     const auditIntent = lastUser.match(/^\s*(?:please\s+)?(?:audit|assess|research|investigate|review)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:\s+(?:for|security|protocol|exchange|company|project))?\s*[?.!]?\s*$/i)
       || lastUser.match(/^\s*(?:find vulnerabilities in|look for vulnerabilities in)\s+(.{2,60}?)\s*[?.!]?\s*$/i);
