@@ -44,3 +44,7 @@ body .eyebrow,body .tiny,body .brand small,body .sideLabel,body .mutedItem em,bo
 .memoryDock button{margin:0;padding:6px 9px}
 .memoryBackdrop{z-index:65}
 @media(max-width:600px){.memoryDock{right:10px;bottom:10px;left:10px;justify-content:space-between;gap:6px;padding:8px}.memoryDock button{font-size:10px;padding:6px}}
+
+.memoryCollapseButton{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 12px;border:1px solid #666;border-radius:8px;background:#303030;color:#f2f2f2;font:600 12px/1.2 var(--font-ui),Arial,sans-serif;cursor:pointer;position:relative;z-index:2}
+.memoryCollapseButton:hover{background:#414141;border-color:#888}
+.memoryCollapseButton:focus-visible{outline:2px solid #9abfff;outline-offset:2px}
