@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { inspectWebsite, readDocumentationExports, researchWeb } from "../../../lib/discover";
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
+import { wakeCodespace } from "../../../lib/codespace";
 import { extractAndSaveMemories, linkJob, saveExchange, searchMemories } from "../../../lib/memory";
 
 export const runtime = "nodejs";
@@ -92,6 +93,13 @@ async function handle(req: NextRequest, emit: Emit) {
     });
     const lastUser: string = [...messages].reverse().find(m => m.role === "user")?.content || "";
     const conversationId = typeof body.conversationId === "string" ? body.conversationId : null;
+    if (/^\s*(?:hunter[,\s]+)?(?:start\s+work(?:ing)?|wake\s*up)\s*[.!]*\s*$/i.test(lastUser)) {
+      emit("Waking the Codespace...");
+      const reply = await wakeCodespace();
+      let savedConversationId = conversationId;
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId });
+    }
     const selfInspection = /\b(?:inspect|audit|review|analyse|analyze|read|understand)\b.{0,70}\b(?:yourself|itself|your own (?:code|source|repository|engine)|hunter(?:'s)? own (?:code|source|repository|engine))\b/i.test(lastUser) || /\bread about (?:yourself|itself)\b/i.test(lastUser);
     if (selfInspection) {
       const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
