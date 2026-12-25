@@ -1,17 +1,49 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 type Message = { role: "user" | "assistant"; content: string };
+type AuthStage = "password" | "setup" | "totp";
 
 export default function Home() {
-  const [password, setPassword] = useState("");
   const [unlocked, setUnlocked] = useState(false);
+  const [stage, setStage] = useState<AuthStage>("password");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [secret, setSecret] = useState("");
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    fetch("/api/auth", { cache: "no-store" }).then(r => r.json()).then(d => setUnlocked(!!d.authenticated)).catch(() => {});
+  }, []);
+
+  async function auth(action: string, extra: Record<string, string> = {}) {
+    const res = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...extra }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Authentication failed.");
+    return data;
+  }
+  async function login(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError("");
+    try {
+      if (stage === "password") {
+        const data = await auth("start", { password });
+        setPassword("");
+        if (data.stage === "setup") { setSecret(data.secret); setStage("setup"); }
+        else setStage("totp");
+      } else {
+        await auth(stage === "setup" ? "verify-setup" : "verify-login", { code });
+        setCode(""); setSecret(""); setUnlocked(true);
+      }
+    } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
+    finally { setBusy(false); }
+  }
+  async function logout() {
+    try { await auth("logout"); } finally { setUnlocked(false); setStage("password"); setMessages([]); }
+  }
   async function send(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
@@ -21,8 +53,7 @@ export default function Home() {
     try {
       const isCommand = text.startsWith("/");
       const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-hunter-password": password },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isCommand ? { text } : { messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) })
       });
       const data = await res.json();
@@ -40,12 +71,29 @@ export default function Home() {
         <div className="mark">H<span>/</span></div>
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
-        <p className="muted">Enter your workspace password to access the DeepSeek-powered assistant.</p>
-        <form onSubmit={e => { e.preventDefault(); if (password.trim()) setUnlocked(true); }}>
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Workspace password" autoComplete="current-password" required />
-          <button type="submit">Enter workspace <span>→</span></button>
-        </form>
-        <p className="tiny">Your access password is sent only to the Hunter server.</p>
+        {stage === "password" ? <>
+          <p className="muted">Enter your workspace password. Two-factor authentication is required for sign-in.</p>
+          <form onSubmit={login}>
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Workspace password" autoComplete="current-password" required />
+            <button disabled={busy || !password}>{busy ? "Checking…" : "Continue →"}</button>
+          </form>
+        </> : <>
+          {stage === "setup" ? <div className="muted">
+            <p>**Set up Google Authenticator**</p>
+            <p>In Google Authenticator, choose “Enter a setup key” and add this account:</p>
+            <p><b>Account:</b> Hunter</p>
+            <p><b>Setup key:</b></p>
+            <code style={{ display: "block", overflowWrap: "anywhere", userSelect: "all", padding: 12 }}>{secret}</code>
+            <p>Keep this key private. Enter the current 6-digit code below to finish setup.</p>
+          </div> : <p className="muted">Open Google Authenticator and enter the current 6-digit Hunter code.</p>}
+          <form onSubmit={login}>
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit authenticator code" required />
+            <button disabled={busy || code.length !== 6}>{busy ? "Verifying…" : stage === "setup" ? "Enable 2FA" : "Verify and sign in"}</button>
+          </form>
+          {stage === "setup" && <p className="tiny">Google Authenticator-compatible TOTP · 30-second codes</p>}
+        </>}
+        {error && <p className="error">{error}</p>}
+        <p className="tiny">Your authenticator secret is encrypted at rest. Never share your setup key or verification codes.</p>
       </div>
     </main>
   );
@@ -59,7 +107,7 @@ export default function Home() {
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
         <div className="sideItem mutedItem">▤ <span>Findings</span><em>Coming next</em></div>
-        <div className="sideBottom"><div className="online"><i/> API connection configured at deploy</div><button className="lock" onClick={() => { setUnlocked(false); setPassword(""); }}>Lock workspace</button></div>
+        <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
       <section className="main">
         <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><span className="model">MODEL · DEEPSEEK API</span></header>
