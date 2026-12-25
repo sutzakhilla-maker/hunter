@@ -78,6 +78,33 @@
 @media(prefers-reduced-motion:reduce){.sideItem.active .dot{animation:none!important}}
 
 
+/* Chat history toggle and compact graphite italic interface. */
+:root{--bg:#171717;--panel:#202020;--panel2:#292929;--line:#3b3b3b;--text:#ededed;--muted:#a3a3a3;--blue:#b7b7b7;--cyan:#d0d0d0}
+html,body{background:#171717;color:#ededed;font-style:italic}
+.shell,.sidebar,.main,.topbar,.composer,.approvalDialog,.memoryCard{background-color:#202020}
+.sidebar{background:#1b1b1b;border-color:#404040}
+.brand small,.sideLabel,.model,.who,.tiny,.disclaimer,.composeFoot{color:#a0a0a0}
+.newChat,.memoryNav,.suggestions button,.composer,.approvalTarget,.memoryCard{background:#292929;border-color:#454545}
+button,input,textarea,.bubble,.welcome,.topbar{font-style:italic}
+.historyToggle{width:36px;height:34px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;flex:0 0 auto;margin-right:12px;border:1px solid #4a4a4a;border-radius:7px;background:#292929;color:#eee;cursor:pointer}
+.historyToggle span{display:block;width:16px;height:1.5px;border-radius:2px;background:currentColor}
+.topbar{justify-content:flex-start;gap:8px}
+.topActions{margin-left:auto}
+.sidebarClosed{grid-template-columns:0 minmax(0,1fr)}
+.sidebarClosed .sidebar{display:none}
+.intro{margin:14px auto 0}
+@media(max-width:700px){
+ .shell{display:block}
+ .sidebar{display:none!important}
+ .sidebar.sidebarOpen{display:flex!important;position:fixed;z-index:60;inset:0 auto 0 0;width:min(310px,86vw);height:100dvh;min-height:0;overflow:auto;box-shadow:20px 0 70px #0009}
+ .sidebar.sidebarOpen .sideLabel,.sidebar.sidebarOpen .sideItem,.sidebar.sidebarOpen .sideBottom{display:flex}
+ .sidebar.sidebarOpen .historyLabel{display:block}
+ .sidebar.sidebarOpen .conversationList{display:flex;max-height:48vh}
+ .sidebar.sidebarOpen .memoryNav{display:flex}
+ .topbar{padding:0 12px}
+ .topActions .model{display:none}
+}
+
 /* Neutral graphite theme requested: preserve layout and behavior, remove blue cast. */
 :root{
   color-scheme:dark;
