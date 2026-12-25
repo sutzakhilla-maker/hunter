@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string };\ntype Approval = { id: string; target: string; instruction: string };
 
 export default function Home() {
   const [password, setPassword] = useState("");
@@ -10,7 +10,7 @@ export default function Home() {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");\n  const [approval, setApproval] = useState<Approval | null>(null);\n  const [approvalBusy, setApprovalBusy] = useState(false);
 
   async function send(e: FormEvent) {
     e.preventDefault();
@@ -27,14 +27,14 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
-      setMessages([...next, { role: "assistant", content: data.reply }]);
+      setMessages([...next, { role: "assistant", content: data.reply }]);\n      if (data.approval) setApproval(data.approval as Approval);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setMessages(next);
     } finally { setBusy(false); }
   }
 
-  if (!unlocked) return (
+  async function decideAccess(decision: "once" | "always" | "decline") {\n    if (!approval || approvalBusy) return;\n    setApprovalBusy(true); setError("");\n    try {\n      const res = await fetch("/api/access", { method: "POST", headers: { "Content-Type": "application/json", "x-hunter-password": password }, body: JSON.stringify({ jobId: approval.id, decision }) });\n      const data = await res.json();\n      if (!res.ok) throw new Error(data.error || "Approval failed.");\n      setMessages(prev => [...prev, { role: "assistant", content: data.message }]);\n      setApproval(null);\n    } catch (e) { setError(e instanceof Error ? e.message : "Approval failed."); }\n    finally { setApprovalBusy(false); }\n  }\n\n  if (!unlocked) return (
     <main className="gate">
       <div className="gateCard">
         <div className="mark">H<span>/</span></div>
@@ -74,7 +74,7 @@ export default function Home() {
             </div>
           </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
         </div>
-        <div className="composerWrap">
+        {approval && <div className="approvalBackdrop" role="dialog" aria-modal="true" aria-labelledby="approvalTitle">\n          <div className="approvalCard">\n            <p className="eyebrow">CODESPACE ACCESS REQUEST</p>\n            <h2 id="approvalTitle">Allow Hunter to use your Codespace?</h2>\n            <p className="muted">Hunter is requesting execution access for this specific audit. Review the target and task before deciding.</p>\n            <div className="approvalDetail"><b>Target</b><span>targets/{approval.target}</span><b>Task</b><span>{approval.instruction}</span></div>\n            <div className="approvalActions">\n              <button disabled={approvalBusy} onClick={() => decideAccess("once")}>Allow once</button>\n              <button disabled={approvalBusy} onClick={() => decideAccess("always")}>Allow always</button>\n              <button className="decline" disabled={approvalBusy} onClick={() => decideAccess("decline")}>Decline</button>\n            </div>\n            <p className="tiny">Allow once applies only to this job. Allow always remains active until revoked in workspace settings.</p>\n          </div>\n        </div>}\n        <div className="composerWrap">
           {error && <div className="error">{error}</div>}
           <form className="composer" onSubmit={send}>
             <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Ask Hunter to audit, research or investigate... (Enter to send)" rows={2}/>
