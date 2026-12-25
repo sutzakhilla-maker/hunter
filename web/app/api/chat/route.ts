@@ -38,11 +38,11 @@ export async function POST(req: NextRequest) {
       const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
       const headers = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" };
-      const accessResponse = await fetch(`${base.replace(/\\/$/, "")}/rest/v1/hunter_codespace_access?id=eq.1&select=mode`, { headers, cache: "no-store" });
+      const accessResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_codespace_access?id=eq.1&select=mode`, { headers, cache: "no-store" });
       if (!accessResponse.ok) return NextResponse.json({ error: "Codespace access migration is not applied." }, { status: 503 });
       const access = await accessResponse.json();
       const persistent = access[0]?.mode === "always";
-      const queueResponse = await fetch(`${base.replace(/\\/$/, "")}/rest/v1/hunter_jobs`, {
+      const queueResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`, {
         method: "POST", headers,
         body: JSON.stringify({ target_name: target, instruction: lastUser.slice(0, 500), status: persistent ? "queued" : "awaiting_approval", access_grant_type: persistent ? "always" : "none" })
       });
