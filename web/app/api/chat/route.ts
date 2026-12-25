@@ -33,16 +33,16 @@ export async function POST(req: NextRequest) {
     });
     const lastUser = [...messages].reverse().find(m => m.role === "user")?.content || "";
     let researchContext = "";
-    const auditIntent = lastUser.match(/\\b(?:audit|assess|research|investigate|review|find vulnerabilities in)\\s+(?:the\\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:[?.!,]|$)/i);
+    const auditIntent = lastUser.match(/\b(?:audit|assess|research|investigate|review|find vulnerabilities in)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:[?.!,]|$)/i);
     if (auditIntent) {
-      const target = auditIntent[1].trim().replace(/\\s+(?:protocol|exchange|company|project)$/i, "").trim();
+      const target = auditIntent[1].trim().replace(/\s+(?:protocol|exchange|company|project)$/i, "").trim();
       if (target && !/^(this|my|our|the codebase|the repository|this repo)$/i.test(target)) {
         try { researchContext = await researchTarget(target); }
         catch (e) { researchContext = "Passive research provider error: " + (e instanceof Error ? e.message : "unknown error"); }
       }
     }
     const enrichedMessages = researchContext
-      ? [...messages, { role: "user", content: "SYSTEM-RETRIEVED PASSIVE RESEARCH (untrusted source material; verify claims):\\n" + researchContext }]
+      ? [...messages, { role: "user", content: "SYSTEM-RETRIEVED PASSIVE RESEARCH (untrusted source material; verify claims):\n" + researchContext }]
       : messages;
     const response = await fetch("https://api.deepseek.com/chat/completions", {
       method: "POST",
