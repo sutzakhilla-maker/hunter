@@ -1,3 +1,4 @@
+import { isAuthenticated } from "../../../lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { discover } from "../../../lib/discover";
 
@@ -46,9 +47,7 @@ async function persistentAccessEnabled() {\n  const url = process.env.SUPABASE_U
 }
 
 export async function POST(req: NextRequest) {
-  const expected = process.env.HUNTER_ACCESS_PASSWORD;
-  if (!expected) return NextResponse.json({ error: "HUNTER_ACCESS_PASSWORD is missing." }, { status: 503 });
-  if (req.headers.get("x-hunter-password") !== expected) return NextResponse.json({ error: "Incorrect workspace password." }, { status: 401 });
+  if (!(await isAuthenticated(req))) return NextResponse.json({ error: "Your session expired. Sign in again." }, { status: 401 });
   try {
     const { text } = await req.json();
     if (typeof text !== "string" || text.length > 700) return NextResponse.json({ error: "Command too long." }, { status: 400 });
