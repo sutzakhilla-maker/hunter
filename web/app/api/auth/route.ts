@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authState, beginSetup, finishSetup, loginWithTotp, endSession, hasSession, checkPasswordAttempt, passwordAttemptFingerprint, isTrustedDevice, trustCurrentDevice, createRecoveryCodes, loginWithRecoveryCode } from "../../../lib/auth";
+import { authState, beginSetup, finishSetup, loginWithTotp, endSession, hasSession, checkPasswordAttempt, passwordAttemptFingerprint, isPasswordAttemptAllowed, isTrustedDevice, trustCurrentDevice, createRecoveryCodes, loginWithRecoveryCode } from "../../../lib/auth";
 import { timingSafeEqual } from "node:crypto";
 
 export const runtime = "nodejs";
