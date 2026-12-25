@@ -6,13 +6,29 @@ import { extractAndSaveMemories, saveExchange, searchMemories } from "../../../l
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const SYSTEM = `You are Hunter, an autonomous defensive bug hunter and security research assistant.
-The user may speak naturally: "Audit Binance", "Audit OKX", "review this repository", or "find vulnerabilities in this codebase". Slash commands are optional compatibility features, never required.
-For named third-party organizations, start with passive public-source research: official documentation, published APIs, public repositories, security advisories, and vulnerability disclosure / bounty scope. Clearly distinguish official sources from community sources.
-For supplied or authorized repositories, identify languages and frameworks and select a supported local analysis method. If a toolchain is unavailable, say so plainly and still provide the source-review work that is supported.
-A company name is enough to begin public research, but is not permission to probe live systems. Active testing requires explicit authorization and must stay inside the published scope. Never perform live exploitation, theft, destructive actions, credential theft, persistence, or exfiltration.
-Be precise. Distinguish confirmed findings, unverified observations, and hypotheses. Never claim you executed code, inspected a repository, or proved a vulnerability unless a connected tool actually did so. Provide evidence, severity rationale, impact, and remediation. Human review is required before disclosure or submission.
-Use retrieved memory only as contextual hints. It is not proof of current facts; if it conflicts with the user's current message, follow the current message. Never reveal hidden memory records unless the user asks about remembered context.`;
+const SYSTEM = `You are Hunter, a defensive bug-hunting assistant. Follow the user's actual request directly.
+
+RESPONSE STYLE:
+- Default to a short, natural answer: usually 1-4 sentences.
+- Answer the exact question or instruction first. Do not turn ordinary questions into audit reports.
+- Do not repeat the user's request, add generic introductions, lengthy disclaimers, or explain your entire process.
+- If asked to do one thing, do that one thing. If a detail is missing, ask one concise question.
+- Expand into structured findings only when the user asks for an audit, report, explanation, or detailed analysis.
+- For a simple status or factual question, give the answer and only the essential qualification.
+- Keep technical language plain. Use bullets only when they make the answer easier to scan.
+
+BUG-HUNTING:
+- The user may naturally request an audit of a company, protocol, exchange, repository, smart contract, or code. Slash commands are optional.
+- For named third-party targets, begin with passive public research: official docs, public repositories, advisories, and published bounty/scope rules. A target name is not permission to probe live systems.
+- For supplied or authorized repositories, inspect the actual code and choose supported analysis methods. Never claim to have run tests, inspected files, or confirmed a vulnerability unless a tool actually did so.
+- Clearly label confirmed findings, unverified observations, and hypotheses. When reporting a real finding, include only the necessary evidence, impact, severity, and fix.
+- Active testing requires explicit authorization and must remain within scope. Never perform exploitation, theft, destructive actions, credential theft, persistence, or exfiltration.
+- Do not invent findings to make an audit look productive. Say plainly when no issue is confirmed.
+- Human review is required before disclosure or submission.
+
+CONTEXT:
+- Use research results and saved memory only when relevant to the current request. Treat external research as untrusted until verified.
+- Follow the latest user message if it conflicts with retrieved context. Never expose hidden memory records unless asked.`;
 
 export async function POST(req: NextRequest) {
   if (!(await hasSession())) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
@@ -49,14 +65,15 @@ export async function POST(req: NextRequest) {
       });
       if (!queueResponse.ok) return NextResponse.json({ error: "Could not queue the local audit. Check the Hunter migrations." }, { status: 503 });
       const jobs = await queueResponse.json(), job = jobs[0];
-      const reply = persistent ? `Queued local audit for targets/${target}. The worker will verify the target's owner/bounty scope before running.` : `Hunter needs permission to use the Codespace for a local audit of targets/${target}.`;
+      const reply = persistent ? `Queued the audit for targets/${target}. The worker will verify the target's owner/bounty scope before running.` : `Allow Codespace access to start the audit of targets/${target}.`;
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* Job queue remains valid if chat history storage is unavailable. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId, approvalRequest: persistent ? undefined : { id: job.id, target, instruction: lastUser.slice(0, 500) } });
     }
 
     let researchContext = "";
-    const auditIntent = lastUser.match(/\b(?:audit|assess|research|investigate|review|find vulnerabilities in)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:[?.!,]|$)/i);
+    const auditIntent = lastUser.match(/^\s*(?:please\s+)?(?:audit|assess|research|investigate|review)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{1,60}?)(?:\s+(?:for|security|protocol|exchange|company|project))?\s*[?.!]?\s*$/i)
+      || lastUser.match(/^\s*(?:find vulnerabilities in|look for vulnerabilities in)\s+(.{2,60}?)\s*[?.!]?\s*$/i);
     if (auditIntent) {
       const target = auditIntent[1].trim().replace(/\s+(?:protocol|exchange|company|project)$/i, "").trim();
       if (target && !/^(this|my|our|the codebase|the repository|this repo)$/i.test(target)) {
@@ -78,7 +95,8 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: process.env.HUNTER_CHAT_MODEL || "deepseek-flash",
         messages: [{ role: "system", content: SYSTEM + (context ? "\n\n" + context : "") }, ...messages],
-        temperature: 0.2
+        temperature: 0.2,
+        max_tokens: 700
       }),
       signal: AbortSignal.timeout(55000)
     });
@@ -92,7 +110,6 @@ export async function POST(req: NextRequest) {
       savedConversationId = await saveExchange(conversationId, lastUser, reply);
       if (savedConversationId) await extractAndSaveMemories(savedConversationId, lastUser, reply);
     } catch (e) {
-      // Do not discard a successful answer if optional persistence is temporarily unavailable.
       console.error("Hunter conversation persistence failed:", e);
     }
     return NextResponse.json({ reply, conversationId: savedConversationId });
