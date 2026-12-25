@@ -12,7 +12,13 @@ export default function Home() {
   const [stage, setStage] = useState<AuthStage>("password");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [secret, setSecret] = useState("");\n  const [otpUri, setOtpUri] = useState("");\n  const [qrData, setQrData] = useState("");\n  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);\n  const [recoverySaved, setRecoverySaved] = useState(false);\n  const [deviceList, setDeviceList] = useState<any[]>([]);\n  const [showDevices, setShowDevices] = useState(false);
+  const [secret, setSecret] = useState("");
+  const [otpUri, setOtpUri] = useState("");
+  const [qrData, setQrData] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [recoverySaved, setRecoverySaved] = useState(false);
+  const [deviceList, setDeviceList] = useState<any[]>([]);
+  const [showDevices, setShowDevices] = useState(false);
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
@@ -62,7 +68,17 @@ export default function Home() {
     } catch (err) { setError(err instanceof Error ? err.message : "Permission update failed."); }
     finally { setAccessBusy(false); }
   }
-  async function loadDevices() {\n    const res = await fetch("/api/devices", { cache: "no-store" }); const data = await res.json();\n    if (!res.ok) throw new Error(data.error || "Could not load devices.");\n    setDeviceList(data.devices || []); setShowDevices(true);\n  }\n  async function revokeDevice(id: string) {\n    const res = await fetch("/api/devices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });\n    const data = await res.json(); if (!res.ok) throw new Error(data.error || "Could not revoke device.");\n    await loadDevices();\n  }\n  async function logout() {
+  async function loadDevices() {
+    const res = await fetch("/api/devices", { cache: "no-store" }); const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not load devices.");
+    setDeviceList(data.devices || []); setShowDevices(true);
+  }
+  async function revokeDevice(id: string) {
+    const res = await fetch("/api/devices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    const data = await res.json(); if (!res.ok) throw new Error(data.error || "Could not revoke device.");
+    await loadDevices();
+  }
+  async function logout() {
     try { await auth("logout"); } finally { setUnlocked(false); setStage("password"); setMessages([]); }
   }
   async function send(e: FormEvent) {
@@ -103,7 +119,8 @@ export default function Home() {
           {stage === "setup" ? <div className="muted">
             <p>**Set up Google Authenticator**</p>
             <p>In Google Authenticator, choose “Enter a setup key” and add this account:</p>
-            <p><b>Account:</b> Hunter</p>\n            {qrData && <img src={qrData} alt="Google Authenticator enrollment QR code" width={220} height={220} style={{ display: "block", margin: "14px auto", borderRadius: 8, background: "white", padding: 8 }} />}
+            <p><b>Account:</b> Hunter</p>
+            {qrData && <img src={qrData} alt="Google Authenticator enrollment QR code" width={220} height={220} style={{ display: "block", margin: "14px auto", borderRadius: 8, background: "white", padding: 8 }} />}
             <p><b>Setup key:</b></p>
             <code style={{ display: "block", overflowWrap: "anywhere", userSelect: "all", padding: 12 }}>{secret}</code>
             <p>Keep this key private. Enter the current 6-digit code below to finish setup.</p>
@@ -112,7 +129,9 @@ export default function Home() {
             <input inputMode={stage === "recovery" ? "text" : "numeric"} autoComplete="one-time-code" maxLength={stage === "recovery" ? 19 : 6} value={code} onChange={e => setCode(stage === "recovery" ? e.target.value.toUpperCase().slice(0, 19) : e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={stage === "recovery" ? "Recovery code" : "6-digit authenticator code"} required />
             <button disabled={busy || (stage !== "recovery" && code.length !== 6) || (stage === "recovery" && code.length < 8)}>{busy ? "Verifying…" : stage === "setup" ? "Enable 2FA" : "Verify and sign in"}</button>
           </form>
-          {stage === "setup" && <p className="tiny">Google Authenticator-compatible TOTP · 30-second codes</p>}\n          {stage === "totp" && <button className="lock" type="button" onClick={() => { setStage("recovery"); setCode(""); }}>Use a recovery code</button>}\n          {stage === "recovery" && <button className="lock" type="button" onClick={() => { setStage("totp"); setCode(""); }}>Back to authenticator code</button>}
+          {stage === "setup" && <p className="tiny">Google Authenticator-compatible TOTP · 30-second codes</p>}
+          {stage === "totp" && <button className="lock" type="button" onClick={() => { setStage("recovery"); setCode(""); }}>Use a recovery code</button>}
+          {stage === "recovery" && <button className="lock" type="button" onClick={() => { setStage("totp"); setCode(""); }}>Back to authenticator code</button>}
         </>}
         {error && <p className="error">{error}</p>}
         <p className="tiny">Your authenticator secret is encrypted at rest. Never share your setup key or verification codes.</p>
@@ -153,7 +172,8 @@ export default function Home() {
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
       </section>
-      {showDevices && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true"><p className="eyebrow">ACCOUNT SECURITY</p><h2>Trusted devices</h2><p className="muted">These devices can sign in with your workspace password without a new authenticator code until their 30-day trust expires.</p>{deviceList.length === 0 ? <p className="muted">No trusted devices.</p> : deviceList.map(d => <div className="deviceRow" key={d.id}><div><b>{d.label}</b><small>Last used {new Date(d.last_used_at).toLocaleString()}</small></div><button className="decline" onClick={() => revokeDevice(d.id).catch(e => setError(e.message))}>Revoke</button></div>)}<button className="lock" onClick={() => setShowDevices(false)}>Close</button></section></div>}\n      {approval && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true" aria-labelledby="approvalTitle"><p className="eyebrow">PRIVILEGED RESOURCE REQUEST</p><h2 id="approvalTitle">Allow Codespace access?</h2><p className="muted">Hunter is asking to use your Codespace to run this local audit. Public research does not need this permission.</p><div className="approvalTarget"><b>Target</b><span>targets/{approval.target}</span><b>Instruction</b><span>{approval.instruction}</span></div><div className="approvalButtons"><button onClick={() => decideAccess("allow-once")} disabled={accessBusy}>Allow once</button><button onClick={() => decideAccess("allow-always")} disabled={accessBusy}>Allow always</button><button className="decline" onClick={() => decideAccess("decline")} disabled={accessBusy}>Decline</button></div><p className="tiny">Allow once applies only to this job. Allow always persists until you revoke it.</p></section></div>}
+      {showDevices && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true"><p className="eyebrow">ACCOUNT SECURITY</p><h2>Trusted devices</h2><p className="muted">These devices can sign in with your workspace password without a new authenticator code until their 30-day trust expires.</p>{deviceList.length === 0 ? <p className="muted">No trusted devices.</p> : deviceList.map(d => <div className="deviceRow" key={d.id}><div><b>{d.label}</b><small>Last used {new Date(d.last_used_at).toLocaleString()}</small></div><button className="decline" onClick={() => revokeDevice(d.id).catch(e => setError(e.message))}>Revoke</button></div>)}<button className="lock" onClick={() => setShowDevices(false)}>Close</button></section></div>}
+      {approval && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true" aria-labelledby="approvalTitle"><p className="eyebrow">PRIVILEGED RESOURCE REQUEST</p><h2 id="approvalTitle">Allow Codespace access?</h2><p className="muted">Hunter is asking to use your Codespace to run this local audit. Public research does not need this permission.</p><div className="approvalTarget"><b>Target</b><span>targets/{approval.target}</span><b>Instruction</b><span>{approval.instruction}</span></div><div className="approvalButtons"><button onClick={() => decideAccess("allow-once")} disabled={accessBusy}>Allow once</button><button onClick={() => decideAccess("allow-always")} disabled={accessBusy}>Allow always</button><button className="decline" onClick={() => decideAccess("decline")} disabled={accessBusy}>Decline</button></div><p className="tiny">Allow once applies only to this job. Allow always persists until you revoke it.</p></section></div>}
     </main>
   );
 }
