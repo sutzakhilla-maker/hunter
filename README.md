@@ -21,6 +21,12 @@ Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNT
 
 The TOTP seed is encrypted at rest in Supabase using a key derived from `HUNTER_AUTH_SECRET`. Enrollment displays a locally generated QR code and the manual key fallback. After setup, Hunter displays ten one-time recovery codes; save them securely because they are only shown once. Recovery codes are stored as keyed hashes and each code is invalidated after use. Changing or losing `HUNTER_AUTH_SECRET` invalidates sessions, device tokens, and encrypted TOTP data.
 
+## Conversation history and memory
+
+Apply `supabase/migrations/20261225094710_add_hunter_memory.sql` to the Hunter Supabase project after the existing Hunter migrations. This adds persistent conversations, messages, long-term memories, and memory settings. The web chat saves completed exchanges, restores previous conversations, and retrieves relevant active memories for new replies.
+
+Open **Memory Manager** in the workspace to review and edit saved memories, disable memory retrieval, disable automatic saving, or delete individual/all memories. Memory is scoped to the private single-owner Hunter workspace and is accessed only by authenticated server routes. Hunter's automatic extractor is instructed not to save credentials, secrets, or sensitive personal information; review saved items regularly. Supabase remains the source of truth; Upstash is not required for this first implementation.
+
 ## Find protocols
 
 ```bash
