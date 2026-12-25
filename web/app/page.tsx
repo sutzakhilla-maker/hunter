@@ -33,6 +33,7 @@ export default function Home() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [showMemories, setShowMemories] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [memorySettings, setMemorySettings] = useState({ enabled: true, auto_save: true });
   const [memoryBusy, setMemoryBusy] = useState(false);
@@ -230,8 +231,8 @@ export default function Home() {
   );
 
   return (
-    <main className="shell">
-      <aside className="sidebar">
+    <main className={"shell" + (sidebarOpen ? "" : " sidebarClosed")}>
+      <aside className={"sidebar" + (sidebarOpen ? " sidebarOpen" : "")}>
         <div className="brand"><div className="brandIcon">H<span>/</span></div><div><b>HUNTER</b><small>SECURITY INTELLIGENCE</small></div></div>
         <button className="newChat" onClick={() => newConversation()}>＋ <span>New conversation</span></button>
         <div className="sideLabel">WORKSPACE</div>
@@ -239,21 +240,15 @@ export default function Home() {
         <div className="sideLabel historyLabel">RECENT CONVERSATIONS</div>
         <div className="conversationList">{conversations.map(item => <div className={"conversationItem" + (conversationId === item.id ? " selected" : "")} key={item.id}><button onClick={() => openConversation(item.id)} title={item.title}>{item.title}</button><button className="deleteConversation" onClick={() => deleteConversation(item.id)} aria-label="Delete conversation">×</button></div>)}</div>
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
-        <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
-        <div className="sideItem mutedItem"><span className="folderAsset" aria-hidden="true" /><span>Findings</span><em>Coming next</em></div>
         <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
       <section className="main">
-        <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
+        <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
           {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
             <div className="orb">H<span>/</span></div>
-            <p className="eyebrow">AUTONOMOUS SECURITY RESEARCH</p>
-            <h2>Hunt for weaknesses.<br/><span>Prove them with evidence.</span></h2>
-            <p className="muted intro">Tell Hunter what to investigate in plain language. Try “Audit Binance”, “Research OKX security”, or ask it to review a repository. Public research starts without live testing; active tests require authorization.</p>
-            <div className="suggestions">
-              {["Audit Binance","Research OKX security","Review this repository for vulnerabilities"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
-            </div>
+            <h2>What are we hunting?</h2>
+            <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
             {messages.map((m,i) => <article className={m.role} key={i}>{m.role === "user" ? <div className="avatar userAvatar">YOU</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}
             <JobActivity jobs={jobs} stale={stale} />
@@ -264,7 +259,7 @@ export default function Home() {
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
           <form className="composer" onSubmit={send}>
-            <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter... (Enter to send, Shift + Enter for newline)" rows={2}/>
+            <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Paste a URL or describe what to investigate…" rows={2}/>
             <div className="composeFoot"><span>Defensive research · Authorized testing only</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
           </form>
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
