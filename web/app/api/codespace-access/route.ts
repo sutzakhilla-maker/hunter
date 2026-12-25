@@ -37,9 +37,9 @@ export async function POST(req: NextRequest) {
     }
     if (typeof jobId !== "string" || !/^[0-9a-f-]{36}$/i.test(jobId)) return NextResponse.json({ error: "A valid pending job is required." }, { status: 400 });
     if (action === "allow-always") {
-      await db("hunter_codespace_access?id=eq.1", "PATCH", { mode: "always", updated_at: new Date().toISOString() });
       const rows = await db(`hunter_jobs?id=eq.${encodeURIComponent(jobId)}&status=eq.awaiting_approval`, "PATCH", { status: "queued", access_grant_type: "always" });
       if (!rows.length) return NextResponse.json({ error: "This approval request is no longer pending." }, { status: 409 });
+      await db("hunter_codespace_access?id=eq.1", "PATCH", { mode: "always", updated_at: new Date().toISOString() });
       return NextResponse.json({ ok: true, mode: "always" });
     }
     const grant = action === "allow-once" ? "once" : "none";
