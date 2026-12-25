@@ -5,53 +5,51 @@ import { hasSession } from "../../../lib/auth";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const HELP = `/find <topic> [@ecosystem]  search every ecosystem, or one (for example /find lending @sui)
-/audit <target> <instruction>  queue an audit of a Solana/Anchor target you already prepared
-/jobs  list recent audit jobs
-/report <job id>  show a job's report`;
+const HELP = `Use natural language for research and analysis. Optional commands:
+ /find <topic> [@ecosystem]  search public sources
+ /audit <target> <instruction>  request an authorised local audit
+ /jobs  list recent audit jobs
+ /report <job id>  show a job's report`;
 
-async function db(path: string, body?: unknown) {
-  const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+async function db(path: string, method = "GET", body?: unknown) {
+  const url=process.env.SUPABASE_URL, key=process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel.");
-  const r = await fetch(`${url.replace(/\/$/, "")}/rest/v1/hunter_jobs${path}`, {
-    method: body ? "POST" : "GET", cache: "no-store",
-    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" },
-    body: body ? JSON.stringify(body) : undefined });
-  if (!r.ok) throw new Error(`Job queue returned ${r.status}. Was the hunter_jobs migration applied?`);
+  const r=await fetch(`${url.replace(/\/$/,"")}/rest/v1/${path}`,{method,cache:"no-store",
+    headers:{apikey:key,Authorization:`Bearer ${key}`,"Content-Type":"application/json",Prefer:"return=representation"},
+    body:body===undefined?undefined:JSON.stringify(body)});
+  if(!r.ok) throw new Error(`Hunter storage returned ${r.status}. Apply the required Supabase migrations.`);
   return r.json();
 }
-
-async function run(text: string): Promise<string> {
-  const [cmd, ...rest] = text.trim().split(/\s+/);
-  if (cmd === "/find") {
-    const tag = rest.find(w => w.startsWith("@"));
-    const topic = rest.filter(w => w !== tag).join(" ").slice(0, 120);
-    return topic ? discover(topic, tag ? tag.slice(1).toLowerCase() : "all") : HELP;
+async function run(text: string): Promise<{reply:string; approvalRequest?:{id:string;target:string;instruction:string}}> {
+  const [cmd,...rest]=text.trim().split(/\s+/);
+  if(cmd==="/find"){
+    const tag=rest.find(w=>w.startsWith("@"));
+    const topic=rest.filter(w=>w!==tag).join(" ").slice(0,120);
+    return {reply:topic?await discover(topic,tag?tag.slice(1).toLowerCase():"all"):HELP};
   }
-  if (cmd === "/audit") {
-    const [target, ...words] = rest;
-    const instruction = words.join(" ");
-    if (!/^[A-Za-z0-9_-]{1,48}$/.test(target || "") || !instruction || instruction.length > 500) return HELP;
-    const [job] = await db("", { target_name: target, instruction });
-    return `Queued job ${job.id.slice(0, 8)}. It runs only if the worker is on and targets/${target} is authorised there.`;
+  if(cmd==="/audit"){
+    const [target,...words]=rest, instruction=words.join(" ");
+    if(!/^[A-Za-z0-9_-]{1,48}$/.test(target||"")||!instruction||instruction.length>500) return {reply:HELP};
+    const access=await db("hunter_codespace_access?id=eq.1&select=mode");
+    const persistent=access[0]?.mode==="always";
+    const [job]=await db("hunter_jobs","POST",{target_name:target,instruction,status:persistent?"queued":"awaiting_approval",access_grant_type:persistent?"always":"none"});
+    if(persistent) return {reply:`Queued approved job ${job.id.slice(0,8)} for targets/${target}. The worker will still verify the local scope before running.`};
+    return {reply:`Hunter needs permission to use the Codespace for this job on targets/${target}.`,approvalRequest:{id:job.id,target,instruction}};
   }
-  if (cmd === "/jobs" || cmd === "/report") {
-    const jobs: any[] = await db("?order=created_at.desc&limit=20");
-    if (cmd === "/jobs") return jobs.map(j => `${j.id.slice(0, 8)}  ${j.status}  ${j.target_name}: ${j.instruction}`).join("\n") || "No jobs yet.";
-    const job = rest[0] && jobs.find(j => j.id.startsWith(rest[0]));
-    if (!job) return "No recent job with that id. Try /jobs.";
-    return `${job.status}\n\n${job.result || "No report yet."}\n\nModel findings need your review before you act on or submit them.`;
+  if(cmd==="/jobs"||cmd==="/report"){
+    const jobs:any[]=await db("hunter_jobs?order=created_at.desc&limit=20");
+    if(cmd==="/jobs") return {reply:jobs.map(j=>`${j.id.slice(0,8)}  ${j.status}  ${j.target_name}: ${j.instruction}`).join("\n")||"No jobs yet."};
+    const job=rest[0]&&jobs.find(j=>j.id.startsWith(rest[0]));
+    if(!job) return {reply:"No recent job with that id. Try /jobs."};
+    return {reply:`${job.status}\n\n${job.result||"No report yet."}\n\nReview findings before disclosure or action.`};
   }
-  return HELP;
+  return {reply:HELP};
 }
-
-export async function POST(req: NextRequest) {
-  if (!(await hasSession())) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
-  try {
-    const { text } = await req.json();
-    if (typeof text !== "string" || text.length > 700) return NextResponse.json({ error: "Command too long." }, { status: 400 });
-    return NextResponse.json({ reply: await run(text) });
-  } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Command failed." }, { status: 500 });
-  }
+export async function POST(req:NextRequest){
+  if(!(await hasSession())) return NextResponse.json({error:"Your session has expired. Sign in again."},{status:401});
+  try{
+    const {text}=await req.json();
+    if(typeof text!=="string"||text.length>700) return NextResponse.json({error:"Command too long."},{status:400});
+    return NextResponse.json(await run(text));
+  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Command failed."},{status:500});}
 }
