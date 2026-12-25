@@ -97,7 +97,7 @@ function validatePublicWebsite(rawUrl: string) {
       throw new Error("Private, reserved, and non-routable IP addresses are blocked.");
     }
   }
-  if (host.includes("%") || host.endsWith(".")) throw new Error("Ambiguous hostnames are not allowed.");
+  if (host.includes("%") || host.endsWith(".") || host.includes(":") || /^[0-9.]+$/.test(host)) throw new Error("Ambiguous hostnames and IP-literal destinations are not allowed.");
   const blockedHost = host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")
     || host === "metadata.google.internal" || host === "169.254.169.254"
     || /^(127\.|10\.|192\.168\.|0\.|169\.254\.)/.test(host)
@@ -271,7 +271,7 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
     const response = await fetch("https://api.firecrawl.dev/v2/search", {
       method: "POST", headers: headers!, body: JSON.stringify({
         query: q, limit: 6,
-        scrapeOptions: { formats: ["markdown", "links"], onlyMainContent: true }
+        scrapeOptions: { formats: ["markdown", "links"], onlyMainContent: true, checkPromptInjection: true }
       }),
       signal: AbortSignal.timeout(18000), cache: "no-store"
     });
@@ -330,7 +330,7 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
     const followed = await Promise.allSettled(urls.map(async url => {
       const response = await fetch("https://api.firecrawl.dev/v2/scrape", {
         method: "POST", headers: headers!, body: JSON.stringify({
-          url, formats: ["markdown", "links"], onlyMainContent: true, timeout: 12000
+          url, formats: ["markdown", "links"], onlyMainContent: true, timeout: 12000, checkPromptInjection: true
         }),
         signal: AbortSignal.timeout(16000), cache: "no-store"
       });
