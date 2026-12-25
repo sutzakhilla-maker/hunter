@@ -76,7 +76,7 @@ def run_job(job, on_progress=None):
             except (OSError, ValueError) as exc:
                 print("Progress update failed:", exc)
 
-    openhands_match = re.search(r"\\bopenhands\\s*:\\s*(.{1,4000})", instruction, re.I | re.S)
+    openhands_match = re.search(r"\bopenhands\s*:\s*(.{1,4000})", instruction, re.I | re.S)
     if openhands_match:
         try:
             from openhands_runner import run_openhands
