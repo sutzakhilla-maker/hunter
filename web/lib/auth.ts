@@ -143,3 +143,77 @@ export async function revokeAuthenticator() {
   await db("PATCH", "?id=eq.1", { totp_secret: null, pending_secret: null, totp_enabled: false, failed_attempts: 0, locked_until: null });
   await endSession();
 }
+
+
+const DEVICE_COOKIE = "hunter_trusted_device";
+async function tableDb(table: string, method = "GET", query = "", body?: unknown) {
+  const base = env("SUPABASE_URL").replace(/\\/$/, "");
+  const service = env("SUPABASE_SERVICE_ROLE_KEY");
+  const response = await fetch(`${base}/rest/v1/${table}${query}`, {
+    method, cache: "no-store",
+    headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  if (!response.ok) throw new Error(`Authentication storage failed (${response.status}). Apply the Hunter auth hardening migration.`);
+  return response.json();
+}
+function tokenHash(token: string) {
+  return createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-device-v1:" + token).digest("hex");
+}
+export async function checkPasswordAttempt(fingerprint: string, success: boolean) {
+  const base = env("SUPABASE_URL").replace(/\\/$/, ""), service = env("SUPABASE_SERVICE_ROLE_KEY");
+  const r = await fetch(`${base}/rest/v1/rpc/hunter_password_attempt`, {
+    method: "POST", cache: "no-store",
+    headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_fingerprint: fingerprint, p_success: success })
+  });
+  if (!r.ok) throw new Error("Password rate-limit storage is unavailable.");
+  return r.json() as Promise<boolean>;
+}
+export async function isTrustedDevice() {
+  const jar = await cookies(), token = jar.get(DEVICE_COOKIE)?.value;
+  if (!token || token.length < 40) return false;
+  const rows = await tableDb("hunter_trusted_devices", "GET", `?token_hash=eq.${tokenHash(token)}&revoked_at=is.null&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=id`);
+  if (!rows.length) return false;
+  await tableDb("hunter_trusted_devices", "PATCH", `?id=eq.${rows[0].id}`, { last_used_at: new Date().toISOString() });
+  return true;
+}
+export async function trustCurrentDevice(label: string) {
+  const token = randomBytes(32).toString("base64url"), jar = await cookies();
+  await tableDb("hunter_trusted_devices", "POST", "", {
+    token_hash: tokenHash(token),
+    label: (label || "Trusted browser").slice(0, 100),
+    expires_at: new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString()
+  });
+  jar.set(DEVICE_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 30 * 24 * 60 * 60 });
+}
+export async function listTrustedDevices() {
+  return tableDb("hunter_trusted_devices", "GET", "?revoked_at=is.null&expires_at=gt." + encodeURIComponent(new Date().toISOString()) + "&select=id,label,created_at,last_used_at,expires_at&order=last_used_at.desc");
+}
+export async function revokeTrustedDevice(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid device id.");
+  await tableDb("hunter_trusted_devices", "PATCH", `?id=eq.${id}&revoked_at=is.null`, { revoked_at: new Date().toISOString() });
+}
+export async function clearTrustedDeviceCookie() {
+  const jar = await cookies(); jar.set(DEVICE_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: 0 });
+}
+export async function createRecoveryCodes() {
+  const codes = Array.from({ length: 10 }, () => {
+    const raw = randomBytes(8).toString("hex").toUpperCase();
+    return raw.match(/.{1,4}/g)!.join("-");
+  });
+  await tableDb("hunter_recovery_codes", "DELETE", "?used_at=is.null");
+  await tableDb("hunter_recovery_codes", "POST", "", codes.map(code => ({ code_hash: createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-recovery-v1:" + code.replace(/-/g, "")).digest("hex") })));
+  return codes;
+}
+export async function consumeRecoveryCode(code: string) {
+  const normalized = code.replace(/[^a-f0-9]/gi, "").toUpperCase();
+  if (!/^[A-F0-9]{16}$/.test(normalized)) return false;
+  const hash = createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-recovery-v1:" + normalized).digest("hex");
+  const rows = await tableDb("hunter_recovery_codes", "PATCH", `?code_hash=eq.${hash}&used_at=is.null`, { used_at: new Date().toISOString() });
+  return rows.length === 1;
+}
+export async function recoveryCodesRemaining() {
+  const rows = await tableDb("hunter_recovery_codes", "GET", "?used_at=is.null&select=id");
+  return rows.length;
+}
