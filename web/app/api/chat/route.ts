@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { researchTarget } from "../../../lib/discover";
+import { hasSession } from "../../../lib/auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -12,10 +13,7 @@ A company name is enough to begin public research, but is not permission to prob
 Be precise. Distinguish confirmed findings, unverified observations, and hypotheses. Never claim you executed code, inspected a repository, or proved a vulnerability unless a connected tool actually did so. Provide evidence, severity rationale, impact, and remediation. Human review is required before disclosure or submission.`;
 
 export async function POST(req: NextRequest) {
-  const expected = process.env.HUNTER_ACCESS_PASSWORD;
-  const supplied = req.headers.get("x-hunter-password");
-  if (!expected) return NextResponse.json({ error: "Server setup incomplete: HUNTER_ACCESS_PASSWORD is missing." }, { status: 503 });
-  if (!supplied || supplied !== expected) return NextResponse.json({ error: "Incorrect workspace password." }, { status: 401 });
+  if (!(await hasSession())) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
 
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "Server setup incomplete: DEEPSEEK_API_KEY is missing." }, { status: 503 });
