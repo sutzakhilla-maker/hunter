@@ -85,7 +85,7 @@ async function handle(req: NextRequest, emit: Emit) {
     });
     const lastUser: string = [...messages].reverse().find(m => m.role === "user")?.content || "";
     const conversationId = typeof body.conversationId === "string" ? body.conversationId : null;
-    const selfInspection = /\b(?:inspect|audit|review|analyse|analyze|read|understand)\b.{0,70}\b(?:yourself|your own (?:code|source|repository|engine)|hunter(?:'s)? own (?:code|source|repository|engine))\b/i.test(lastUser) || /\bread about yourself\b/i.test(lastUser);
+    const selfInspection = /\b(?:inspect|audit|review|analyse|analyze|read|understand)\b.{0,70}\b(?:yourself|itself|your own (?:code|source|repository|engine)|hunter(?:'s)? own (?:code|source|repository|engine))\b/i.test(lastUser) || /\bread about (?:yourself|itself)\b/i.test(lastUser);
     if (selfInspection) {
       const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
@@ -197,7 +197,7 @@ async function handle(req: NextRequest, emit: Emit) {
         temperature: 0.2,
         max_tokens: wantsDetail ? 6000 : 1200
       }),
-      signal: AbortSignal.timeout(55000)
+      signal: AbortSignal.timeout(38000)
     });
     const data = await response.json();
     if (!response.ok) return NextResponse.json({ error: data.error?.message || "DeepSeek request failed." }, { status: 502 });
