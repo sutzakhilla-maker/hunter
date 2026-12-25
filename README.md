@@ -47,10 +47,12 @@ python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
 ## Audit from the web chat
 
 1. Run `supabase/migrations/20261225080000_create_hunter_jobs.sql` once in the Supabase SQL editor.
-2. In the Codespace, run `python3 engine/worker.py` and leave it on.
-3. In the chat: `/audit demo Focus on withdrawals`, then `/jobs` and `/report <id>`.
+2. Apply `supabase/migrations/20261225140000_create_hunter_codespace_access.sql` after the jobs migration.
+3. In the Codespace, run `python3 engine/worker.py` and leave it on.
+4. Ask naturally: `Run a local audit on target demo focusing on withdrawals`, or use `/audit demo Focus on withdrawals`.
+5. Hunter displays **Allow once**, **Allow always**, and **Decline** before a job can access the Codespace. Persistent permission can be revoked in the workspace header.
 
-The web page can queue audits but cannot add or authorise targets.
+Codespace access defaults to denied. Public research (for example, `Audit Binance`) remains passive and does not request Codespace access. The worker independently requires a server-issued grant and still checks `scope.json` before auditing. A public search result or company name is never treated as permission to test a live system.
 
 ## Limits
 
