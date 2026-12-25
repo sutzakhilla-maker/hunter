@@ -1,0 +1,23 @@
+name: Apply wake
+on:
+  push:
+    branches: [feat/wake-codespace]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python3 patch.py && bash -n .devcontainer/start-worker.sh
+      - run: cd web && npm install && npm run build
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q patch.py
+          git add web/app/api/chat/route.ts
+          git commit -m "Handle start working in chat"
+          git push
