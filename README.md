@@ -15,11 +15,11 @@ Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNT
 ## Google Authenticator (TOTP)
 
 1. Apply `supabase/migrations/20261225120000_create_hunter_auth.sql` in the Supabase SQL editor.
-2. Add `HUNTER_AUTH_SECRET` to Vercel and the local environment. Use a unique, random secret (at least 32 characters); do not reuse the workspace password.
+2. Apply `supabase/migrations/20261225140000_create_hunter_codespace_access.sql` and `supabase/migrations/20261225160000_harden_hunter_auth.sql` after the jobs migration. Add `HUNTER_AUTH_SECRET` to Vercel and the local environment. Use a unique, random secret (at least 32 characters); do not reuse the workspace password.
 3. Deploy the web app. On the first sign-in, enter the workspace password, then add Hunter to Google Authenticator using the displayed setup key. Enter the current 6-digit code to enable 2FA.
-4. Later sign-ins require both the workspace password and a current 6-digit authenticator code. Sessions are signed, HTTP-only, SameSite=Strict cookies and expire after 12 hours. Five incorrect TOTP attempts trigger a 15-minute lockout.
+4. Later sign-ins require both the workspace password and a current 6-digit authenticator code. Sessions are signed, HTTP-only, SameSite=Strict cookies and expire after 12 hours. Five incorrect TOTP attempts trigger a 15-minute lockout. Five incorrect workspace-password or recovery-code attempts from the same client fingerprint trigger a 15-minute server-side lockout. Successful password sign-in clears the failed-attempt counter. Trusted browsers are stored as hashed, revocable tokens and expire after 30 days; new browsers still require TOTP or a one-time recovery code.
 
-The TOTP seed is encrypted at rest in Supabase using a key derived from `HUNTER_AUTH_SECRET`. Back up that secret securely: changing or losing it invalidates existing sessions and makes the stored TOTP seed unreadable. The initial setup key is shown once during enrollment; store it securely in your authenticator.
+The TOTP seed is encrypted at rest in Supabase using a key derived from `HUNTER_AUTH_SECRET`. Enrollment displays a locally generated QR code and the manual key fallback. After setup, Hunter displays ten one-time recovery codes; save them securely because they are only shown once. Recovery codes are stored as keyed hashes and each code is invalidated after use. Changing or losing `HUNTER_AUTH_SECRET` invalidates sessions, device tokens, and encrypted TOTP data.
 
 ## Find protocols
 
@@ -58,3 +58,8 @@ Codespace access defaults to denied. Public research (for example, `Audit Binanc
 
 - Tests run in Docker with the network off. The first build step has the network on and runs the repo's build scripts, inside a container that holds none of your keys.
 - A job left `running` after the worker stops is not retried.
+
+
+## Security checks
+
+GitHub Actions runs Python worker compilation and grant-claim regression tests, followed by a Next.js production build. The SQL password limiter was also verified against the hosted Hunter database using a rollback-only test transaction. Live browser sign-in, QR scanning, recovery-code consumption, trusted-device revocation, and full Codespace job execution still require a deployment smoke test with the configured Vercel and Codespaces secrets.
