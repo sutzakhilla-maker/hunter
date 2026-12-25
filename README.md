@@ -70,6 +70,12 @@ Run a local audit on target demo using OpenHands: inspect the withdrawal flow, a
 
 Hunter's existing **Allow once / Allow always / Decline** approval remains in force. The worker checks `scope.json` before dispatch. OpenHands is a coding executor, not a replacement for Hunter's security auditor; Hunter must independently review the returned patch before anyone applies it.
 
+## Hunter self-inspection
+
+Ask Hunter: `Inspect your own code and architecture.` Hunter queues a `hunter-self` job through the existing Codespace approval flow. The worker snapshots the Hunter repository (excluding `.git`, environment files, keys, dependencies, build output and other sensitive/generated paths) into the disposable OpenHands Docker workspace. OpenHands can inspect source, run local checks and propose changes; it returns a patch under `runs/` for review. This special first-party target does not use `scope.json`, but it still requires the server-issued one-time or persistent Codespace job grant. Self-inspection is read-only against the original checkout: no commit, push, production edit or deployment is performed.
+
+Hunter uses DeepSeek as its reasoning model and OpenHands coding model. Its reasoning instructions use a multi-pass method inspired by strong agent workflows: plan, gather evidence, form competing hypotheses, test, challenge, verify and report uncertainty. This does not require a Claude subscription or Anthropic API key.
+
 ## Audit from the web chat
 
 1. Run `supabase/migrations/20261225080000_create_hunter_jobs.sql` once in the Supabase SQL editor.

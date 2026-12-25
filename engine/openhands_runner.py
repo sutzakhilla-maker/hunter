@@ -22,9 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 IMAGE = os.getenv("OPENHANDS_SERVER_IMAGE", "ghcr.io/openhands/agent-server:latest-python")
 MODEL = os.getenv("OPENHANDS_MODEL", "deepseek/deepseek-v4-pro")
 EXCLUDES = shutil.ignore_patterns(
-    ".git", ".env", ".env.*", "*.pem", "*.key", "*keypair*.json",
-    "node_modules", "target", "dist", "build", ".next", ".venv",
-    "__pycache__", ".pytest_cache", ".h", "vendor"
+    ".git", ".env*", "*.pem", "*.key", "*keypair*.json", ".npmrc",
+    ".pypirc", ".netrc", "credentials*", "id_rsa*", "id_ed25519*",
+    "*.keystore", "*.jks", "node_modules", "target", "dist", "build",
+    ".next", ".venv", "__pycache__", ".pytest_cache", ".h", "vendor"
 )
 MAX_ARCHIVE = 50 * 1024 * 1024
 MAX_PATCH = 80000
@@ -42,10 +43,17 @@ def _archive_tree(source: Path, archive: Path):
             if path.is_symlink() or not path.is_file():
                 continue
             rel = path.relative_to(source)
-            if any(part.startswith(".env") or part in {
-                ".git", "node_modules", "target", "dist", "build",
-                ".next", ".venv", "__pycache__", "vendor"
-            } for part in rel.parts):
+            sensitive_names = {
+                ".npmrc", ".pypirc", ".netrc", "node_modules", "target",
+                "dist", "build", ".next", ".venv", "__pycache__", "vendor"
+            }
+            if any(
+                part.startswith(".env") or part.lower() in sensitive_names
+                or part.lower().startswith(("credentials", "id_rsa", "id_ed25519"))
+                or part.lower().endswith((".pem", ".key", ".keystore", ".jks"))
+                or ("keypair" in part.lower() and part.lower().endswith(".json"))
+                for part in rel.parts
+            ):
                 continue
             if path.stat().st_size > 2 * 1024 * 1024:
                 continue
@@ -89,7 +97,7 @@ def run_openhands(target: Path, instruction: str, progress=None) -> str:
         tmp = Path(tmp)
         source = tmp / "source"
         source.mkdir()
-        shutil.copytree(target, source, dirs_exist_ok=True, symlinks=False, ignore=EXCLUDES)
+        shutil.copytree(target, source, dirs_exist_ok=True, symlinks=True, ignore=EXCLUDES)
         before = _file_map(source)
         archive = tmp / "input.tar.gz"
         _archive_tree(source, archive)
