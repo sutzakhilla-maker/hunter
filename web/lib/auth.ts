@@ -147,7 +147,7 @@ export async function revokeAuthenticator() {
 
 const DEVICE_COOKIE = "hunter_trusted_device";
 async function tableDb(table: string, method = "GET", query = "", body?: unknown) {
-  const base = env("SUPABASE_URL").replace(/\\/$/, "");
+  const base = env("SUPABASE_URL").replace(/\/$/, "");
   const service = env("SUPABASE_SERVICE_ROLE_KEY");
   const response = await fetch(`${base}/rest/v1/${table}${query}`, {
     method, cache: "no-store",
@@ -161,7 +161,7 @@ function tokenHash(token: string) {
   return createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-device-v1:" + token).digest("hex");
 }
 export async function checkPasswordAttempt(fingerprint: string, success: boolean) {
-  const base = env("SUPABASE_URL").replace(/\\/$/, ""), service = env("SUPABASE_SERVICE_ROLE_KEY");
+  const base = env("SUPABASE_URL").replace(/\/$/, ""), service = env("SUPABASE_SERVICE_ROLE_KEY");
   const r = await fetch(`${base}/rest/v1/rpc/hunter_password_attempt`, {
     method: "POST", cache: "no-store",
     headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" },
