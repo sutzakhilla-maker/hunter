@@ -3,14 +3,23 @@
 Bug hunting assistant for programs you own or are authorised to test.
 
 - **Discovery:** protocols across blockchain ecosystems.
-- **Auditing:** Solana/Anchor only. No other ecosystem is auditable yet.
+- **Auditing:** Solana/Anchor uses the dedicated local test pipeline; other repositories receive source-only heuristic review until an ecosystem-specific test adapter is available.
 - **Review:** every finding and patch needs a human check.
 
 ## Secrets
 
 Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 
-Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD`. Server-side only; never prefix them with `NEXT_PUBLIC_`.
+Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNTER_AUTH_SECRET`. Set `HUNTER_AUTH_SECRET` to a unique random value of at least 32 characters. Keep all secrets server-side; never prefix them with `NEXT_PUBLIC_`.
+
+## Google Authenticator (TOTP)
+
+1. Apply `supabase/migrations/20261225120000_create_hunter_auth.sql` in the Supabase SQL editor.
+2. Add `HUNTER_AUTH_SECRET` to Vercel and the local environment. Use a unique, random secret (at least 32 characters); do not reuse the workspace password.
+3. Deploy the web app. On the first sign-in, enter the workspace password, then add Hunter to Google Authenticator using the displayed setup key. Enter the current 6-digit code to enable 2FA.
+4. Later sign-ins require both the workspace password and a current 6-digit authenticator code. Sessions are signed, HTTP-only, SameSite=Strict cookies and expire after 12 hours. Five incorrect TOTP attempts trigger a 15-minute lockout.
+
+The TOTP seed is encrypted at rest in Supabase using a key derived from `HUNTER_AUTH_SECRET`. Back up that secret securely: changing or losing it invalidates existing sessions and makes the stored TOTP seed unreadable. The initial setup key is shown once during enrollment; store it securely in your authenticator.
 
 ## Find protocols
 
@@ -38,10 +47,12 @@ python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
 ## Audit from the web chat
 
 1. Run `supabase/migrations/20261225080000_create_hunter_jobs.sql` once in the Supabase SQL editor.
-2. In the Codespace, run `python3 engine/worker.py` and leave it on.
-3. In the chat: `/audit demo Focus on withdrawals`, then `/jobs` and `/report <id>`.
+2. Apply `supabase/migrations/20261225140000_create_hunter_codespace_access.sql` after the jobs migration.
+3. In the Codespace, run `python3 engine/worker.py` and leave it on.
+4. Ask naturally: `Run a local audit on target demo focusing on withdrawals`, or use `/audit demo Focus on withdrawals`.
+5. Hunter displays **Allow once**, **Allow always**, and **Decline** before a job can access the Codespace. Persistent permission can be revoked in the workspace header.
 
-The web page can queue audits but cannot add or authorise targets.
+Codespace access defaults to denied. Public research (for example, `Audit Binance`) remains passive and does not request Codespace access. The worker independently requires a server-issued grant and still checks `scope.json` before auditing. A public search result or company name is never treated as permission to test a live system.
 
 ## Limits
 

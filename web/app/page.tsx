@@ -1,17 +1,69 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 type Message = { role: "user" | "assistant"; content: string };
+type AuthStage = "password" | "setup" | "totp";
+type ApprovalRequest = { id: string; target: string; instruction: string };
 
 export default function Home() {
-  const [password, setPassword] = useState("");
   const [unlocked, setUnlocked] = useState(false);
+  const [stage, setStage] = useState<AuthStage>("password");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [secret, setSecret] = useState("");
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
+  const [accessMode, setAccessMode] = useState<"denied" | "always">("denied");
+  const [accessBusy, setAccessBusy] = useState(false);
 
+  useEffect(() => {
+    fetch("/api/auth", { cache: "no-store" }).then(r => r.json()).then(d => setUnlocked(!!d.authenticated)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    fetch("/api/codespace-access", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.mode === "always" || d.mode === "denied") setAccessMode(d.mode); }).catch(() => {});
+  }, [unlocked]);
+
+  async function auth(action: string, extra: Record<string, string> = {}) {
+    const res = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...extra }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Authentication failed.");
+    return data;
+  }
+  async function login(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError("");
+    try {
+      if (stage === "password") {
+        const data = await auth("start", { password });
+        setPassword("");
+        if (data.stage === "setup") { setSecret(data.secret); setStage("setup"); }
+        else setStage("totp");
+      } else {
+        await auth(stage === "setup" ? "verify-setup" : "verify-login", { code });
+        setCode(""); setSecret(""); setUnlocked(true);
+      }
+    } catch (err) { setError(err instanceof Error ? err.message : "Authentication failed."); }
+    finally { setBusy(false); }
+  }
+  async function decideAccess(action: "allow-once" | "allow-always" | "decline" | "revoke") {
+    setAccessBusy(true); setError("");
+    try {
+      const res = await fetch("/api/codespace-access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, jobId: approval?.id }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not update Codespace permission.");
+      if (data.mode === "always" || data.mode === "denied") setAccessMode(data.mode);
+      if (action !== "revoke") { setApproval(null); setMessages(old => [...old, { role: "assistant", content: action === "decline" ? "Codespace access declined. The job was blocked." : action === "allow-once" ? "One-time permission granted for this job." : "Persistent Codespace access enabled. You can revoke it from the workspace header." }]); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Permission update failed."); }
+    finally { setAccessBusy(false); }
+  }
+  async function logout() {
+    try { await auth("logout"); } finally { setUnlocked(false); setStage("password"); setMessages([]); }
+  }
   async function send(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
@@ -21,13 +73,13 @@ export default function Home() {
     try {
       const isCommand = text.startsWith("/");
       const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-hunter-password": password },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isCommand ? { text } : { messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
       setMessages([...next, { role: "assistant", content: data.reply }]);
+      if (data.approvalRequest && typeof data.approvalRequest.id === "string") setApproval(data.approvalRequest as ApprovalRequest);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setMessages(next);
@@ -40,12 +92,29 @@ export default function Home() {
         <div className="mark">H<span>/</span></div>
         <p className="eyebrow">PRIVATE SECURITY WORKSPACE</p>
         <h1>HUNTER<span className="blue">.</span></h1>
-        <p className="muted">Enter your workspace password to access the DeepSeek-powered assistant.</p>
-        <form onSubmit={e => { e.preventDefault(); if (password.trim()) setUnlocked(true); }}>
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Workspace password" autoComplete="current-password" required />
-          <button type="submit">Enter workspace <span>→</span></button>
-        </form>
-        <p className="tiny">Your access password is sent only to the Hunter server.</p>
+        {stage === "password" ? <>
+          <p className="muted">Enter your workspace password. Two-factor authentication is required for sign-in.</p>
+          <form onSubmit={login}>
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Workspace password" autoComplete="current-password" required />
+            <button disabled={busy || !password}>{busy ? "Checking…" : "Continue →"}</button>
+          </form>
+        </> : <>
+          {stage === "setup" ? <div className="muted">
+            <p>**Set up Google Authenticator**</p>
+            <p>In Google Authenticator, choose “Enter a setup key” and add this account:</p>
+            <p><b>Account:</b> Hunter</p>
+            <p><b>Setup key:</b></p>
+            <code style={{ display: "block", overflowWrap: "anywhere", userSelect: "all", padding: 12 }}>{secret}</code>
+            <p>Keep this key private. Enter the current 6-digit code below to finish setup.</p>
+          </div> : <p className="muted">Open Google Authenticator and enter the current 6-digit Hunter code.</p>}
+          <form onSubmit={login}>
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit authenticator code" required />
+            <button disabled={busy || code.length !== 6}>{busy ? "Verifying…" : stage === "setup" ? "Enable 2FA" : "Verify and sign in"}</button>
+          </form>
+          {stage === "setup" && <p className="tiny">Google Authenticator-compatible TOTP · 30-second codes</p>}
+        </>}
+        {error && <p className="error">{error}</p>}
+        <p className="tiny">Your authenticator secret is encrypted at rest. Never share your setup key or verification codes.</p>
       </div>
     </main>
   );
@@ -59,18 +128,18 @@ export default function Home() {
         <div className="sideItem active"><span className="dot"/> DeepSeek Assistant</div>
         <div className="sideItem mutedItem">◈ <span>Hunt runs</span><em>Coming next</em></div>
         <div className="sideItem mutedItem">▤ <span>Findings</span><em>Coming next</em></div>
-        <div className="sideBottom"><div className="online"><i/> API connection configured at deploy</div><button className="lock" onClick={() => { setUnlocked(false); setPassword(""); }}>Lock workspace</button></div>
+        <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
       <section className="main">
-        <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><span className="model">MODEL · DEEPSEEK API</span></header>
+        <header className="topbar"><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
           {messages.length === 0 ? <div className="welcome">
             <div className="orb">H<span>/</span></div>
             <p className="eyebrow">AUTONOMOUS SECURITY RESEARCH</p>
-            <h2>Think like an attacker.<br/><span>Prove it with evidence.</span></h2>
-            <p className="muted intro">Give Hunter a task, discuss an audit, or ask it to reason through a code path. The chat is connected to DeepSeek; type /help for protocol search and audit jobs.</p>
+            <h2>Hunt for weaknesses.<br/><span>Prove them with evidence.</span></h2>
+            <p className="muted intro">Tell Hunter what to investigate in plain language. Try “Audit Binance”, “Research OKX security”, or ask it to review a repository. Public research starts without live testing; active tests require authorization.</p>
             <div className="suggestions">
-              {["/help","/find lending protocols","Design a safe test for an unauthorized withdrawal path"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
+              {["Audit Binance","Research OKX security","Review this repository for vulnerabilities"].map(s => <button key={s} onClick={() => setDraft(s)}>{s}<span>↗</span></button>)}
             </div>
           </div> : <div className="messages">{messages.map((m,i) => <article className={m.role} key={i}><div className="avatar">{m.role === "user" ? "YOU" : "H/"}</div><div className="bubble"><div className="who">{m.role === "user" ? "YOU" : "HUNTER · DEEPSEEK"}</div><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.content}</p></div></article>)}{busy && <article className="assistant"><div className="avatar">H/</div><div className="bubble"><div className="who">HUNTER · DEEPSEEK</div><p className="typing">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}</div>}
         </div>
@@ -78,11 +147,12 @@ export default function Home() {
           {error && <div className="error">{error}</div>}
           <form className="composer" onSubmit={send}>
             <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter... (Enter to send, Shift + Enter for newline)" rows={2}/>
-            <div className="composeFoot"><span>Authorized targets only · No live exploitation</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
+            <div className="composeFoot"><span>Defensive research · Authorized testing only</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
           </form>
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
       </section>
+      {approval && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true" aria-labelledby="approvalTitle"><p className="eyebrow">PRIVILEGED RESOURCE REQUEST</p><h2 id="approvalTitle">Allow Codespace access?</h2><p className="muted">Hunter is asking to use your Codespace to run this local audit. Public research does not need this permission.</p><div className="approvalTarget"><b>Target</b><span>targets/{approval.target}</span><b>Instruction</b><span>{approval.instruction}</span></div><div className="approvalButtons"><button onClick={() => decideAccess("allow-once")} disabled={accessBusy}>Allow once</button><button onClick={() => decideAccess("allow-always")} disabled={accessBusy}>Allow always</button><button className="decline" onClick={() => decideAccess("decline")} disabled={accessBusy}>Decline</button></div><p className="tiny">Allow once applies only to this job. Allow always persists until you revoke it.</p></section></div>}
     </main>
   );
 }
