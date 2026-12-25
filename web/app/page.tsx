@@ -47,6 +47,11 @@ export default function Home() {
   }, [messages.length, activity, lastJob?.status, lastJob?.steps.length]);
 
   useEffect(() => {
+    if (!otpUri) { setQrData(""); return; }
+    QRCode.toDataURL(otpUri, { width: 220, margin: 1 }).then(setQrData).catch(() => setQrData(""));
+  }, [otpUri]);
+
+  useEffect(() => {
     fetch("/api/auth", { cache: "no-store" }).then(r => r.json()).then(d => setUnlocked(!!d.authenticated)).catch(() => {});
   }, []);
 
@@ -118,6 +123,18 @@ export default function Home() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Authentication failed.");
     return data;
+  }
+  async function resetAuthenticator() {
+    if (!window.confirm("Reset the current authenticator enrollment? The old authenticator and recovery codes will stop working, and trusted devices will be revoked.")) return;
+    const resetPassword = window.prompt("Enter your Hunter workspace password to authorize a new authenticator setup.");
+    if (!resetPassword) return;
+    setBusy(true); setError("");
+    try {
+      const data = await auth("reset-setup", { password: resetPassword });
+      setSecret(data.secret); setOtpUri(data.uri); setCode(""); setStage("setup");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset authenticator setup.");
+    } finally { setBusy(false); }
   }
   async function login(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError("");
@@ -222,6 +239,7 @@ export default function Home() {
           </form>
           {stage === "setup" && <p className="tiny">Google Authenticator-compatible TOTP · 30-second codes</p>}
           {stage === "totp" && <button className="lock" type="button" onClick={() => { setStage("recovery"); setCode(""); }}>Use a recovery code</button>}
+          {stage === "totp" && <button className="lock" type="button" onClick={resetAuthenticator} disabled={busy}>Reset authenticator and show new setup key</button>}
           {stage === "recovery" && <button className="lock" type="button" onClick={() => { setStage("totp"); setCode(""); }}>Back to authenticator code</button>}
         </>}
         {error && <p className="error">{error}</p>}
