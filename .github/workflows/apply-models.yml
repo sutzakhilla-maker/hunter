@@ -1,0 +1,25 @@
+name: Apply models
+on:
+  push:
+    branches: [feat/extra-models]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python3 patch.py && python3 -m py_compile engine/hunt.py engine/reviewer.py
+      - run: env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY PYTHONPATH=engine python3 -c "from reviewer import second_opinion as s; assert s(lambda a,b:'off', 'x', 'y') == 'off'"
+      - run: cd web && npm install && npm run build
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q patch.py .github/workflows/apply-models.yml 2>/dev/null || git rm -q patch.py
+          git add web/app/api/chat/route.ts engine/hunt.py
+          git commit -m "Route ask claude / ask chatgpt and second review"
+          git reset -q HEAD~0
+          git push
