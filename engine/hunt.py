@@ -4,6 +4,7 @@ import difflib, json, os, shutil, subprocess, sys, time, tomllib, urllib.request
 from pathlib import Path
 from persistence import save_run
 from progress import report as progress
+from reviewer import second_opinion
 from guard import authorised, find_symlinks, is_anchor
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -155,7 +156,7 @@ def main():
         verdict, patch = "", ""
         if status == "reproduced":
             progress("Found something worth checking. Getting a second review...")
-            check = call(docs("SKEPTIC.md", "SAFETY.md"),
+            check = second_opinion(call, docs("SKEPTIC.md", "SAFETY.md"),
                          f"Claim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
                          'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
             verdict = f"{check.get('verdict')}: {check.get('reason')}"

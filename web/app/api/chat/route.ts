@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { inspectWebsite, readDocumentationExports, researchWeb } from "../../../lib/discover";
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
+import { askProvider, requestedProvider } from "../../../lib/models";
 import { wakeCodespace } from "../../../lib/codespace";
 import { extractAndSaveMemories, linkJob, saveExchange, searchMemories } from "../../../lib/memory";
 
@@ -96,6 +97,14 @@ async function handle(req: NextRequest, emit: Emit) {
     if (/^\s*(?:hunter[,\s]+)?(?:start\s+work(?:ing)?|wake\s*up)\s*[.!]*\s*$/i.test(lastUser)) {
       emit("Waking the Codespace...");
       const reply = await wakeCodespace();
+      let savedConversationId = conversationId;
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId });
+    }
+    const provider = requestedProvider(lastUser);
+    if (provider) {
+      emit("Asking the other model...");
+      const reply = await askProvider(provider, SYSTEM, messages);
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId });
