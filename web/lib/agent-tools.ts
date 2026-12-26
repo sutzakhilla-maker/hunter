@@ -94,7 +94,7 @@ async function execute(name: string, raw: string, emit: Emit) {
     if (!rows.length || rows[0].status !== "paused") throw new Error("Pause the live OpenHands agent before using its terminal.");
     const requestId = crypto.randomUUID();
     await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + id, { terminal_command: command, terminal_request_id: requestId, terminal_response: null, terminal_response_id: null });
-    const deadline = Date.now() + 125000;
+    const deadline = Date.now() + 90000;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       const latest = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=terminal_response,terminal_response_id");
@@ -126,6 +126,7 @@ async function execute(name: string, raw: string, emit: Emit) {
     if (action === "stop" && !["awaiting_approval", "queued", "running", "paused"].includes(current)) throw new Error("Job is already finished.");
     const next = action === "pause" ? "paused" : action === "resume" ? "running" : "rejected";
     const changed = await memoryDb("hunter_jobs", "PATCH", `?id=eq.${encodeURIComponent(id)}&status=eq.${current}`, { status: next, ...(action === "stop" ? { result: "Stopped by Hunter agent.", access_grant_type: "none" } : {}) });
+    try { await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + encodeURIComponent(id), { status: action === "stop" ? "stopped" : next }); } catch { /* Non-OpenHands job. */ }
     if (!changed.length) throw new Error("Job state changed concurrently; inspect it again.");
     return { id, status: next };
   }
