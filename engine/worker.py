@@ -26,7 +26,15 @@ def with_activity(body, steps):
     trailer = "@@ACTIVITY " + json.dumps(steps)
     return body[:90000] + "\n" + trailer if body else trailer
 
-def stream(args, on_step, timeout):
+def cancelled(ident):
+    """True once the job was stopped from the web app."""
+    try:
+        rows = api("hunter_jobs", "GET", f"?id=eq.{urllib.parse.quote(str(ident))}&select=status")
+    except (OSError, ValueError):
+        return False
+    return bool(rows) and rows[0].get("status") != "running"
+
+def stream(args, on_step, timeout, stopped=None):
     """Run the audit, forwarding its progress lines as they happen."""
     token = secrets.token_hex(12)
     marker, tail, timed_out = f"@@{token} ", deque(maxlen=300), threading.Event()
@@ -46,6 +54,19 @@ def stream(args, on_step, timeout):
 
     timer = threading.Timer(timeout, expire)
     timer.start()
+
+    def watch():
+        while p.poll() is None:
+            time.sleep(5)
+            if stopped():
+                kill()
+                found = subprocess.run(["docker", "ps", "-q", "--filter", "name=hunt-"], capture_output=True, text=True).stdout.split()
+                if found:
+                    subprocess.run(["docker", "kill", *found], capture_output=True)
+                return
+
+    if stopped:
+        threading.Thread(target=watch, daemon=True).start()
     try:
         for line in p.stdout:
             if line.startswith(marker):
@@ -103,7 +124,8 @@ def run_job(job, on_progress=None):
             return "failed", with_activity("OpenHands execution failed: " + str(exc), steps)
 
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
-                                     on_step, 4*3600)
+                                     on_step, 4*3600,
+                                     (lambda: cancelled(job["id"])) if job.get("id") else None)
     if timed_out:
         return "failed", with_activity("Audit timed out.", steps)
     found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)

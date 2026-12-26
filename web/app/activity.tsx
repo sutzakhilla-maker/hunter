@@ -105,6 +105,16 @@ function Progress({ title, steps, since, live }: { title: string; steps: string[
   </details>;
 }
 
+function StopButton({ id }: { id: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  async function stop() {
+    setState("busy");
+    const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
+    if (!res?.ok) setState("failed");
+  }
+  return <button type="button" className="stopJob" onClick={stop} disabled={state === "busy"}>{state === "busy" ? "Stopping..." : state === "failed" ? "Could not stop. Tap to retry" : "\u25a0 Stop"}</button>;
+}
+
 /** Shown while a chat reply is being written. */
 export function Thinking({ text }: { text: string }) {
   const [since] = useState(() => Date.now());
@@ -138,6 +148,7 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
           {job.reason && <p className="activityNote">{job.reason}</p>}
           {job.report && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.report}</p>}
         </div>}
+        {!finished && <StopButton id={job.id} />}
         {stale && !finished && <p className="activityNote">Can't reach job status right now. Retrying.</p>}
       </div>
     </article>;

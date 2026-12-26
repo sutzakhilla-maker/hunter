@@ -22,3 +22,5 @@
 .liveDots i{width:5px;height:5px;border-radius:50%;background:#e8825a;animation:typingPulse 1.05s ease-in-out infinite}
 .liveDots i:nth-child(2){animation-delay:.18s}.liveDots i:nth-child(3){animation-delay:.36s}
 @media(prefers-reduced-motion:reduce){.liveDots i{animation:none}}
+
+.stopJob{background:#2c2b27;border:1px solid #70404a;color:#ffc6ca;border-radius:999px;padding:7px 16px;font-size:12px}
