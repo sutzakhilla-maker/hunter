@@ -66,7 +66,8 @@ const definitions = [
   }
 ] as const;
 
-const catalog = [\n  { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
+const catalog = [
+  { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
   { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
