@@ -101,3 +101,31 @@ export async function extractAndSaveMemories(conversationId: string, userText: s
     }
   } catch { /* Malformed model output is ignored; chat remains successful. */ }
 }
+
+/** Load durable work history so a fresh chat can resume previous Hunter work. */
+export async function loadRecentWorkContext() {
+  const rows = await memoryDb("hunter_jobs", "GET",
+    "?select=id,target_name,status,instruction,result,created_at,conversation_id&order=created_at.desc&limit=12");
+  const relevant = rows.filter((row: any) =>
+    row.target_name === "hunter-self" ||
+    /openhands|self.inspect|self.audit|hunter own/i.test(String(row.instruction || ""))
+  ).slice(0, 8);
+  const summaries = await Promise.all(relevant.map(async (row: any) => {
+    let session = null;
+    try {
+      const sessions = await memoryDb("hunter_openhands_sessions", "GET",
+        "?job_id=eq." + encodeURIComponent(row.id) + "&select=conversation_id,status,events,updated_at");
+      session = sessions[0] || null;
+    } catch { /* Older jobs may not have an OpenHands session row. */ }
+    const events = Array.isArray(session?.events) ? session.events.slice(-5) : [];
+    return [
+      "Job " + row.id + " | " + row.target_name + " | " + row.status + " | " + row.created_at,
+      "Instruction: " + String(row.instruction || "").slice(0, 700),
+      "Saved result/progress: " + String(row.result || "(no result saved)").slice(-4500),
+      session ? "OpenHands conversation: " + session.conversation_id + " | session status: " + session.status + " | latest events: " + JSON.stringify(events).slice(0, 2500) : "No persisted OpenHands session metadata."
+    ].join("\n");
+  }));
+  return summaries.length
+    ? "PERSISTENT HUNTER WORK HISTORY (from previous conversations; use this to remember prior self-inspections and continue rather than restarting):\n" + summaries.join("\n\n---\n\n")
+    : "";
+}
