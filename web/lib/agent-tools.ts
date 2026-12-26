@@ -1,10 +1,24 @@
 import { inspectWebsite, researchWeb } from "./discover";
 import { readGithubRepository } from "./github-repository";
+import { memoryDb } from "./memory";
 
 type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; tool_call_id?: string; name?: string; tool_calls?: unknown[] };
 type Emit = (text: string) => void;
 
 const definitions = [
+  {
+    type: "function",
+    function: { name: "list_active_jobs", description: "Inspect Hunter's current approved audit and OpenHands jobs, including status and recent progress.", parameters: { type: "object", properties: {}, additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "inspect_job_session", description: "Read saved progress and output for a Hunter job by ID.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["job_id"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "control_job", description: "Pause, resume, or stop a Hunter audit/OpenHands task.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, action: { type: "string", enum: ["pause", "resume", "stop"] } }, required: ["job_id", "action"], additionalProperties: false } }
+  },
+
   {
     type: "function",
     function: {
@@ -40,6 +54,9 @@ const definitions = [
 ] as const;
 
 const catalog = [
+  { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
+  { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
+  { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
   { name: "research_public_web", purpose: "Search and compare public sources.", boundary: "Read-only browsing." },
   { name: "inspect_public_website", purpose: "Passively crawl public website pages.", boundary: "No authentication, form submission, clicking, or active probing." },
@@ -52,6 +69,32 @@ async function execute(name: string, raw: string, emit: Emit) {
   catch { throw new Error("Tool arguments were not valid JSON."); }
 
   if (name === "list_available_tools") return catalog;
+  if (name === "list_active_jobs") {
+    const rows = await memoryDb("hunter_jobs", "GET", "?status=in.(awaiting_approval,queued,running,paused)&select=id,target_name,status,result,created_at&order=created_at.desc&limit=12");
+    return rows.map((row: any) => ({ id: row.id, target: row.target_name, status: row.status, created_at: row.created_at, recent_output: String(row.result || "").slice(-5000) }));
+  }
+  if (name === "inspect_job_session") {
+    const id = args.job_id;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    const rows = await memoryDb("hunter_jobs", "GET", `?id=eq.${encodeURIComponent(id)}&select=id,target_name,status,result,created_at`);
+    if (!rows.length) throw new Error("Job not found.");
+    const row = rows[0];
+    return { id: row.id, target: row.target_name, status: row.status, created_at: row.created_at, output: String(row.result || "").slice(-12000) };
+  }
+  if (name === "control_job") {
+    const id = args.job_id, action = args.action;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || !["pause", "resume", "stop"].includes(String(action))) throw new Error("Invalid job control request.");
+    const rows = await memoryDb("hunter_jobs", "GET", `?id=eq.${encodeURIComponent(id)}&select=id,status`);
+    if (!rows.length) throw new Error("Job not found.");
+    const current = rows[0].status;
+    if (action === "pause" && current !== "running") throw new Error("Only running jobs can be paused.");
+    if (action === "resume" && current !== "paused") throw new Error("Only paused jobs can be resumed.");
+    if (action === "stop" && !["awaiting_approval", "queued", "running", "paused"].includes(current)) throw new Error("Job is already finished.");
+    const next = action === "pause" ? "paused" : action === "resume" ? "running" : "rejected";
+    const changed = await memoryDb("hunter_jobs", "PATCH", `?id=eq.${encodeURIComponent(id)}&status=eq.${current}`, { status: next, ...(action === "stop" ? { result: "Stopped by Hunter agent.", access_grant_type: "none" } : {}) });
+    if (!changed.length) throw new Error("Job state changed concurrently; inspect it again.");
+    return { id, status: next };
+  }
   if (name === "research_public_web") {
     const query = args.query;
     if (typeof query !== "string" || query.trim().length < 2 || query.length > 1200) throw new Error("Invalid research query.");
