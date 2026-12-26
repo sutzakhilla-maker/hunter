@@ -37,7 +37,7 @@ def job_status(ident):
 def cancelled(ident):
     return job_status(ident) not in ("running", "paused")
 
-def stream(args, on_step, timeout, stopped=None):
+def stream(args, on_step, timeout, stopped=None, pause_process=True):
     """Run the audit, forwarding its progress lines as they happen."""
     token = secrets.token_hex(12)
     marker, tail, timed_out = f"@@{token} ", deque(maxlen=300), threading.Event()
@@ -63,11 +63,11 @@ def stream(args, on_step, timeout, stopped=None):
         while p.poll() is None:
             time.sleep(2)
             state = stopped() if stopped else "running"
-            if state == "paused" and not paused:
+            if state == "paused" and pause_process and not paused:
                 try: os.killpg(p.pid, signal.SIGSTOP)
                 except ProcessLookupError: return
                 paused = True
-            elif state == "running" and paused:
+            elif state == "running" and pause_process and paused:
                 try: os.killpg(p.pid, signal.SIGCONT)
                 except ProcessLookupError: return
                 paused = False
@@ -130,9 +130,10 @@ def run_job(job, on_progress=None):
         # its lifetime, stream real progress events, enforce a timeout, and stop
         # the exact audit process when the job is cancelled from Hunter.
         code, output, timed_out = stream(
-            [sys.executable, "engine/openhands_task.py", str(target), openhands_match.group(1).strip()],
+            [sys.executable, "engine/openhands_task.py", str(target), openhands_match.group(1).strip(), str(job["id"])],
             on_step, 4 * 3600,
-            (lambda: job_status(job["id"])) if job.get("id") else None
+            (lambda: job_status(job["id"])) if job.get("id") else None,
+            pause_process=False
         )
         if timed_out:
             return "failed", with_activity("OpenHands audit timed out after four hours.", steps)
