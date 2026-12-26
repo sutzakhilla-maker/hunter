@@ -12,6 +12,10 @@ const definitions = [
   },
   {
     type: "function",
+    function: { name: "send_openhands_message", description: "Send a follow-up instruction directly into a live OpenHands conversation and let it continue in the same workspace.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, message: { type: "string", minLength: 1, maxLength: 4000 } }, required: ["job_id", "message"], additionalProperties: false } }
+  },
+  {
+    type: "function",
     function: { name: "openhands_terminal", description: "Run a command in the live OpenHands Docker workspace terminal. Pause the OpenHands agent first; commands are limited to the authorised disposable workspace.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, command: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["job_id", "command"], additionalProperties: false } }
   },
 
@@ -62,7 +66,7 @@ const definitions = [
   }
 ] as const;
 
-const catalog = [
+const catalog = [\n  { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
   { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
@@ -86,6 +90,15 @@ async function execute(name: string, raw: string, emit: Emit) {
     const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=job_id,conversation_id,status,events,updated_at");
     if (!rows.length) throw new Error("No live OpenHands session exists for this job.");
     return rows[0];
+  }
+  if (name === "send_openhands_message") {
+    const id = args.job_id, message = args.message;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof message !== "string" || !message.trim() || message.length > 4000) throw new Error("Invalid OpenHands message.");
+    const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=status");
+    if (!rows.length || !["running", "paused"].includes(rows[0].status)) throw new Error("No active OpenHands session for this job.");
+    const messageId = crypto.randomUUID();
+    await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + id, { agent_message: message, agent_message_id: messageId });
+    return { job_id: id, queued: true, message_id: messageId, note: "The live OpenHands worker will inject this message into the same conversation." };
   }
   if (name === "openhands_terminal") {
     const id = args.job_id, command = args.command;
