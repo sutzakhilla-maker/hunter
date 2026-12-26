@@ -8,6 +8,15 @@ type Emit = (text: string) => void;
 const definitions = [
   {
     type: "function",
+    function: { name: "inspect_openhands_session", description: "Inspect the live OpenHands conversation event history and session status for a Hunter job.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["job_id"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "openhands_terminal", description: "Run a command in the live OpenHands Docker workspace terminal. Pause the OpenHands agent first; commands are limited to the authorised disposable workspace.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, command: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["job_id", "command"], additionalProperties: false } }
+  },
+
+  {
+    type: "function",
     function: { name: "list_active_jobs", description: "Inspect Hunter's current approved audit and OpenHands jobs, including status and recent progress.", parameters: { type: "object", properties: {}, additionalProperties: false } }
   },
   {
@@ -54,6 +63,8 @@ const definitions = [
 ] as const;
 
 const catalog = [
+  { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
+  { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
@@ -69,6 +80,29 @@ async function execute(name: string, raw: string, emit: Emit) {
   catch { throw new Error("Tool arguments were not valid JSON."); }
 
   if (name === "list_available_tools") return catalog;
+  if (name === "inspect_openhands_session") {
+    const id = args.job_id;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=job_id,conversation_id,status,events,updated_at");
+    if (!rows.length) throw new Error("No live OpenHands session exists for this job.");
+    return rows[0];
+  }
+  if (name === "openhands_terminal") {
+    const id = args.job_id, command = args.command;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof command !== "string" || !command.trim() || command.length > 2000) throw new Error("Invalid terminal request.");
+    const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=status");
+    if (!rows.length || rows[0].status !== "paused") throw new Error("Pause the live OpenHands agent before using its terminal.");
+    const requestId = crypto.randomUUID();
+    await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + id, { terminal_command: command, terminal_request_id: requestId, terminal_response: null, terminal_response_id: null });
+    const deadline = Date.now() + 125000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const latest = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=terminal_response,terminal_response_id");
+      if (latest[0]?.terminal_response_id === requestId) return { output: latest[0].terminal_response || "" };
+    }
+    throw new Error("OpenHands terminal command timed out.");
+  }
+
   if (name === "list_active_jobs") {
     const rows = await memoryDb("hunter_jobs", "GET", "?status=in.(awaiting_approval,queued,running,paused)&select=id,target_name,status,result,created_at&order=created_at.desc&limit=12");
     return rows.map((row: any) => ({ id: row.id, target: row.target_name, status: row.status, created_at: row.created_at, recent_output: String(row.result || "").slice(-5000) }));
