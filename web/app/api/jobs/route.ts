@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
   const ids = (req.nextUrl.searchParams.get("ids") || "").split(",").filter(id => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 10);
   const chat = req.nextUrl.searchParams.get("conversation") || "";
   const recent = /^[0-9a-f-]{36}$/i.test(chat);
-  const filter = ids.length ? `id=in.(${ids.join(",")})` : recent ? `conversation_id=eq.${chat}` : "status=in.(awaiting_approval,queued,running)";
+  const filter = ids.length ? `id=in.(${ids.join(",")})` : recent ? `conversation_id=eq.${chat}` : "status=in.(awaiting_approval,queued,running,paused)";
   try {
     const rows = await memoryDb("hunter_jobs", "GET", `?${filter}&select=id,target_name,status,result,created_at&order=created_at.${recent ? "desc" : "asc"}&limit=10`);
     if (recent) rows.reverse();
