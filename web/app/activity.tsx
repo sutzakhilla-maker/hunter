@@ -144,6 +144,53 @@ export function Thinking({ text }: { text: string }) {
   </article>;
 }
 
+function OpenHandsLiveTerminal({ jobId, status }: { jobId: string; status: string }) {
+  const [session, setSession] = useState<any>(null);
+  const [command, setCommand] = useState("");
+  const [output, setOutput] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/openhands?job_id=" + jobId, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (alive) setSession(data);
+      } catch {}
+    };
+    load();
+    const timer = setInterval(load, 2000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [jobId]);
+  async function runTerminal() {
+    if (!command.trim()) return;
+    setBusy(true); setOutput("");
+    try {
+      const res = await fetch("/api/openhands", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job_id: jobId, action: "terminal", command }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Terminal request failed.");
+      setOutput(data.output || "(no output)");
+      setCommand("");
+    } catch (e) { setOutput(e instanceof Error ? e.message : "Terminal request failed."); }
+    finally { setBusy(false); }
+  }
+  if (!session) return null;
+  const events = Array.isArray(session.events) ? session.events.slice(-12) : [];
+  return <section className="openhandsLive">
+    <div className="who">OPENHANDS LIVE · {session.status}</div>
+    <details>
+      <summary>Conversation events ({events.length})</summary>
+      <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto" }}>{events.map((event: any) => JSON.stringify(event)).join("\n")}</pre>
+    </details>
+    <label>Docker terminal (pause the agent first)</label>
+    <textarea value={command} onChange={e => setCommand(e.target.value)} placeholder="Enter a command in /workspace/project" rows={2} disabled={busy || session.status !== "paused"} />
+    <button type="button" className="stopJob" onClick={runTerminal} disabled={busy || session.status !== "paused" || !command.trim()}>{busy ? "Running..." : "Run terminal command"}</button>
+    {output && <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto" }}>{output}</pre>}
+    {session.status !== "paused" && <p className="activityNote">Pause the OpenHands task to use its live Docker terminal.</p>}
+  </section>;
+}
+
 export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
   return <>{jobs.map(job => {
     const running = job.status === "running";
@@ -162,6 +209,7 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
           {job.report && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.report}</p>}
         </div>}
         {!finished && <JobControls id={job.id} status={job.status} />}
+        <OpenHandsLiveTerminal jobId={job.id} status={job.status} />
         {stale && !finished && <p className="activityNote">Can't reach job status right now. Retrying.</p>}
       </div>
     </article>;
