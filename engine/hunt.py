@@ -1,6 +1,6 @@
 """Usage: python3 engine/hunt.py targets/NAME "your instruction"
 Finds, proves (offline, local LiteSVM), fixes and retests. Never edits your original code."""
-import difflib, json, os, shutil, subprocess, sys, time, tomllib, urllib.request, uuid
+import atexit, difflib, json, os, shutil, subprocess, sys, time, tomllib, urllib.request, uuid
 from pathlib import Path
 from persistence import save_run
 from progress import report as progress
@@ -82,6 +82,7 @@ def main():
     shutil.copytree(target, work, symlinks=True,
                     ignore=shutil.ignore_patterns(".git", "target", "node_modules", ".env*", "*keypair*.json"))
     (work / ".h").mkdir()
+    atexit.register(shutil.rmtree, work, ignore_errors=True)
 
     crate = manifests[0].parent.relative_to(target)
     toml = tomllib.loads(manifests[0].read_text())

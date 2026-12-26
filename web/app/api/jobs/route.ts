@@ -26,3 +26,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Could not load job status." }, { status: 503 });
   }
 }
+
+/** Stops one unfinished job. The worker notices and ends the run. */
+export async function POST(req: NextRequest) {
+  if (!(await hasSession())) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+  const { id } = await req.json().catch(() => ({}));
+  if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Invalid job." }, { status: 400 });
+  try {
+    await memoryDb("hunter_jobs", "PATCH", `?id=eq.${id}&status=in.(awaiting_approval,queued,running)`, { status: "rejected", result: "Stopped by you.", access_grant_type: "none" });
+    return NextResponse.json({ stopped: true });
+  } catch {
+    return NextResponse.json({ error: "Could not stop the job." }, { status: 503 });
+  }
+}
