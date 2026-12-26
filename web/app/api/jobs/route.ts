@@ -48,6 +48,10 @@ export async function POST(req: NextRequest) {
       status, result, ...(action === "stop" ? { access_grant_type: "none" } : {})
     });
     if (!changed.length) return NextResponse.json({ error: "Job state changed; refresh and try again." }, { status: 409 });
+    try {
+      const sessionStatus = action === "stop" ? "stopped" : status;
+      await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + id, { status: sessionStatus });
+    } catch { /* Non-OpenHands jobs have no session row. */ }
     return NextResponse.json({ id, status, paused: status === "paused", resumed: action === "resume", stopped: action === "stop" });
   } catch {
     return NextResponse.json({ error: "Could not update job control." }, { status: 503 });
