@@ -144,7 +144,7 @@ def run_job(job, on_progress=None):
 
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
                                      on_step, 4*3600,
-                                     (lambda: cancelled(job["id"])) if job.get("id") else None)
+                                     (lambda: job_status(job["id"])) if job.get("id") else None)
     if timed_out:
         return "failed", with_activity("Audit timed out.", steps)
     found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)
