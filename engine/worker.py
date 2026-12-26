@@ -116,12 +116,21 @@ def run_job(job, on_progress=None):
     if is_self and not openhands_match:
         return "rejected", "Hunter self-inspection must use the isolated OpenHands workflow."
     if openhands_match:
-        try:
-            from openhands_runner import run_openhands
-            result = run_openhands(target, openhands_match.group(1).strip(), on_step)
-            return "done", with_activity(result, steps)
-        except Exception as exc:
-            return "failed", with_activity("OpenHands execution failed: " + str(exc), steps)
+        # Run OpenHands in a dedicated child process so the worker can supervise
+        # its lifetime, stream real progress events, enforce a timeout, and stop
+        # the exact audit process when the job is cancelled from Hunter.
+        code, output, timed_out = stream(
+            [sys.executable, "engine/openhands_task.py", str(target), openhands_match.group(1).strip()],
+            on_step, 4 * 3600,
+            (lambda: cancelled(job["id"])) if job.get("id") else None
+        )
+        if timed_out:
+            return "failed", with_activity("OpenHands audit timed out after four hours.", steps)
+        if job.get("id") and cancelled(job["id"]):
+            return "rejected", with_activity("OpenHands execution was stopped by a job cancellation request.", steps)
+        if code:
+            return "failed", with_activity("OpenHands execution failed. Worker output:\\n" + output[-5000:], steps)
+        return "done", with_activity(output[-20000:], steps)
 
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
                                      on_step, 4*3600,
