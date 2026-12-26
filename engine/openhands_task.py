@@ -1,0 +1,26 @@
+"""Isolated child-process entrypoint for a supervised OpenHands job."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "engine"))
+
+from openhands_runner import run_openhands
+from progress import report
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: openhands_task.py TARGET_DIR INSTRUCTION")
+    target = Path(sys.argv[1]).resolve()
+    instruction = sys.argv[2]
+    result = run_openhands(target, instruction, report)
+    print(result, flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print("OpenHands task failed: " + str(exc), file=sys.stderr, flush=True)
+        raise
