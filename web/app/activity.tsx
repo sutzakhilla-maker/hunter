@@ -81,6 +81,7 @@ function headline(job: Job) {
   if (job.status === "rejected") return "Audit blocked.";
   if (job.status === "awaiting_approval") return "Waiting for your approval.";
   if (job.status === "queued") return "Queued. Waiting for the Codespace worker.";
+  if (job.status === "paused") return "Paused. Execution and its child terminals are suspended.";
   return job.steps[job.steps.length - 1] || "Starting the audit...";
 }
 
@@ -105,14 +106,26 @@ function Progress({ title, steps, since, live }: { title: string; steps: string[
   </details>;
 }
 
-function StopButton({ id }: { id: string }) {
-  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  async function stop() {
-    setState("busy");
-    const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => null);
-    if (!res?.ok) setState("failed");
+function JobControls({ id, status }: { id: string; status: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function act(action: "pause" | "resume" | "stop") {
+    setBusy(true); setError("");
+    try {
+      const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Control request failed.");
+      window.dispatchEvent(new CustomEvent("hunter-job-refresh"));
+    } catch (e) { setError(e instanceof Error ? e.message : "Control request failed."); }
+    finally { setBusy(false); }
   }
-  return <button type="button" className="stopJob" onClick={stop} disabled={state === "busy"}>{state === "busy" ? "Stopping..." : state === "failed" ? "Could not stop. Tap to retry" : "\u25a0 Stop"}</button>;
+  return <div className="jobControls">
+    {status === "paused"
+      ? <button type="button" className="stopJob" onClick={() => act("resume")} disabled={busy}>{busy ? "Resuming..." : "▶ Resume"}</button>
+      : <button type="button" className="stopJob" onClick={() => act("pause")} disabled={busy || status !== "running"}>{busy ? "Pausing..." : "Ⅱ Pause"}</button>}
+    <button type="button" className="stopJob" onClick={() => act("stop")} disabled={busy}>■ Stop</button>
+    {error && <span className="activityNote">{error}</span>}
+  </div>;
 }
 
 /** Shown while a chat reply is being written. */
@@ -135,7 +148,7 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
   return <>{jobs.map(job => {
     const running = job.status === "running";
     const finished = FINISHED.includes(job.status);
-    const working = running || job.status === "queued";
+    const working = running || job.status === "queued" || job.status === "paused";
     const steps = job.steps.filter((step, i, all) => step !== all[i - 1]);
     const createdAt = (job as Job & { createdAt?: string }).createdAt;
     return <article className={running ? "assistant thinking" : "assistant"} key={job.id}>
@@ -148,7 +161,7 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
           {job.reason && <p className="activityNote">{job.reason}</p>}
           {job.report && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.report}</p>}
         </div>}
-        {!finished && <StopButton id={job.id} />}
+        {!finished && <JobControls id={job.id} status={job.status} />}
         {stale && !finished && <p className="activityNote">Can't reach job status right now. Retrying.</p>}
       </div>
     </article>;
