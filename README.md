@@ -113,3 +113,8 @@ Hunter's chat now exposes a server-side, typed tool registry to DeepSeek using O
 The tool loop is bounded (three reasoning/tool rounds and six tool calls per request). Tool names and schemas are allowlisted in `web/lib/agent-tools.ts`; model-generated arguments are parsed and validated before dispatch. Retrieved web and repository content remains untrusted data. These tools are read-only: they cannot authenticate, submit forms, probe live systems, alter repositories, or bypass the separate Codespace approval and target-scope checks. Local audits continue through the existing explicit approval queue and isolated worker.
 
 This is model-directed tool selection, not unrestricted shell access. Adding a capability requires registering a typed schema and a server-side dispatcher with its own authorization and validation rules.
+
+
+### Live OpenHands sessions
+
+OpenHands jobs persist a job-scoped conversation ID and recent event history in `hunter_openhands_sessions`. DeepSeek can inspect that event history, send follow-up messages into the same conversation, and run commands in the same Docker workspace through `openhands_terminal`. Pause and resume operate on both the OpenHands conversation and its Docker workspace; terminal commands are accepted while paused. Apply the SQL migrations in `supabase/migrations` when provisioning a new Hunter database.
