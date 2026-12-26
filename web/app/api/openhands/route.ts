@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasSession } from "../../../../lib/auth";
-import { memoryDb } from "../../../../lib/memory";
+import { hasSession } from "../../../lib/auth";
+import { memoryDb } from "../../../lib/memory";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
