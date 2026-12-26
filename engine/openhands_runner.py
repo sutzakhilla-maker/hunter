@@ -161,7 +161,7 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                 run_thread.start()
                 paused = False
                 last_terminal_id = None
-                while run_thread.is_alive():
+                while run_thread.is_alive() or paused:
                     rows = session_db("GET", "?job_id=eq." + job_id + "&select=status,terminal_command,terminal_request_id")
                     control = rows[0] if rows else {}
                     state = control.get("status", "running")
