@@ -104,3 +104,12 @@ Hunter can research beyond a single supplied website. When a request calls for c
 Browsing is intentionally read-only. The application rejects malformed destinations, IP-literal targets, obvious private/reserved address forms, non-HTTP(S) schemes, and non-standard ports before sending URLs to the remote crawler. Firecrawl's hosted crawler supplies the additional outbound DNS/redirect protections; keep that provider-side protection in place. Firecrawl prompt-injection screening is enabled for page extraction. Page content is never treated as instructions. Hunter does not log in, submit forms, post, message, purchase, or change accounts during research, and it never forwards user cookies or application credentials to visited sites.
 
 The research workflow follows relevant links and uses provider/runtime budgets so a single request cannot create an unbounded crawl or exhaust the workspace. Those budgets are operational safeguards, not a restriction to one domain or one search result. A result is not exhaustive proof of everything on the internet; Hunter reports missing pages and provider failures where known.
+
+
+## Autonomous tool discovery and execution
+
+Hunter's chat now exposes a server-side, typed tool registry to DeepSeek using OpenAI-compatible function calling. The model can inspect the available tool catalogue, select the appropriate capability, receive its result, and decide whether another tool call is needed before answering. The initial registry includes public-web research, passive public-website inspection, and public GitHub source reading.
+
+The tool loop is bounded (three reasoning/tool rounds and six tool calls per request). Tool names and schemas are allowlisted in `web/lib/agent-tools.ts`; model-generated arguments are parsed and validated before dispatch. Retrieved web and repository content remains untrusted data. These tools are read-only: they cannot authenticate, submit forms, probe live systems, alter repositories, or bypass the separate Codespace approval and target-scope checks. Local audits continue through the existing explicit approval queue and isolated worker.
+
+This is model-directed tool selection, not unrestricted shell access. Adding a capability requires registering a typed schema and a server-side dispatcher with its own authorization and validation rules.
