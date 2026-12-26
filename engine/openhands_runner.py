@@ -144,7 +144,12 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                 with urllib.request.urlopen(req, timeout=20) as response:
                     raw = response.read()
                     return json.loads(raw) if raw else []
-            session_db("POST", "?on_conflict=job_id", {"job_id":job_id,"conversation_id":session_id,"status":"running"})
+            job_req = urllib.request.Request(os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/hunter_jobs?id=eq." + job_id + "&select=status",
+                headers={"apikey":db_key,"Authorization":"Bearer "+db_key})
+            with urllib.request.urlopen(job_req, timeout=15) as response:
+                job_rows = json.loads(response.read() or "[]")
+            initial_status = job_rows[0].get("status", "running") if job_rows else "running"
+            session_db("POST", "?on_conflict=job_id", {"job_id":job_id,"conversation_id":session_id,"status":initial_status})
             conversation = Conversation(agent=agent, workspace=workspace,
                 persistence_dir=str(ROOT / "runs" / "openhands-sessions" / job_id / "conversation"),
                 conversation_id=uuid.UUID(session_id))
