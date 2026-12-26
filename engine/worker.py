@@ -26,15 +26,18 @@ def with_activity(body, steps):
     trailer = "@@ACTIVITY " + json.dumps(steps)
     return body[:90000] + "\n" + trailer if body else trailer
 
-def cancelled(ident):
-    """True once the job was stopped from the web app."""
+def job_status(ident):
+    """Read the authoritative control state for one running job."""
     try:
         rows = api("hunter_jobs", "GET", f"?id=eq.{urllib.parse.quote(str(ident))}&select=status")
     except (OSError, ValueError):
-        return False
-    return bool(rows) and rows[0].get("status") != "running"
+        return "running"
+    return rows[0].get("status", "rejected") if rows else "rejected"
 
-def stream(args, on_step, timeout, stopped=None):
+def cancelled(ident):
+    return job_status(ident) not in ("running", "paused")
+
+def stream(args, on_step, timeout, stopped=None, pause_process=True):
     """Run the audit, forwarding its progress lines as they happen."""
     token = secrets.token_hex(12)
     marker, tail, timed_out = f"@@{token} ", deque(maxlen=300), threading.Event()
@@ -56,13 +59,20 @@ def stream(args, on_step, timeout, stopped=None):
     timer.start()
 
     def watch():
+        paused = False
         while p.poll() is None:
-            time.sleep(5)
-            if stopped():
+            time.sleep(2)
+            state = stopped() if stopped else "running"
+            if state == "paused" and pause_process and not paused:
+                try: os.killpg(p.pid, signal.SIGSTOP)
+                except ProcessLookupError: return
+                paused = True
+            elif state == "running" and pause_process and paused:
+                try: os.killpg(p.pid, signal.SIGCONT)
+                except ProcessLookupError: return
+                paused = False
+            elif state not in ("running", "paused"):
                 kill()
-                found = subprocess.run(["docker", "ps", "-q", "--filter", "name=hunt-"], capture_output=True, text=True).stdout.split()
-                if found:
-                    subprocess.run(["docker", "kill", *found], capture_output=True)
                 return
 
     if stopped:
@@ -116,16 +126,26 @@ def run_job(job, on_progress=None):
     if is_self and not openhands_match:
         return "rejected", "Hunter self-inspection must use the isolated OpenHands workflow."
     if openhands_match:
-        try:
-            from openhands_runner import run_openhands
-            result = run_openhands(target, openhands_match.group(1).strip(), on_step)
-            return "done", with_activity(result, steps)
-        except Exception as exc:
-            return "failed", with_activity("OpenHands execution failed: " + str(exc), steps)
+        # Run OpenHands in a dedicated child process so the worker can supervise
+        # its lifetime, stream real progress events, enforce a timeout, and stop
+        # the exact audit process when the job is cancelled from Hunter.
+        code, output, timed_out = stream(
+            [sys.executable, "engine/openhands_task.py", str(target), openhands_match.group(1).strip(), str(job["id"])],
+            on_step, 4 * 3600,
+            None,
+            pause_process=False
+        )
+        if timed_out:
+            return "failed", with_activity("OpenHands audit timed out after four hours.", steps)
+        if job.get("id") and cancelled(job["id"]):
+            return "rejected", with_activity("OpenHands execution was stopped by a job cancellation request.", steps)
+        if code:
+            return "failed", with_activity("OpenHands execution failed. Worker output:\\n" + output[-5000:], steps)
+        return "done", with_activity(output[-20000:], steps)
 
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
                                      on_step, 4*3600,
-                                     (lambda: cancelled(job["id"])) if job.get("id") else None)
+                                     (lambda: job_status(job["id"])) if job.get("id") else None)
     if timed_out:
         return "failed", with_activity("Audit timed out.", steps)
     found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)

@@ -11,6 +11,10 @@ import socket
 import tarfile
 import tempfile
 import time
+import threading
+import uuid
+import json
+import urllib.request
 from pathlib import Path
 
 from pydantic import SecretStr
@@ -80,7 +84,7 @@ def _file_map(root: Path):
     return result
 
 
-def run_openhands(target: Path, instruction: str, progress=None) -> str:
+def run_openhands(target: Path, instruction: str, progress=None, job_id: str | None = None) -> str:
     if not os.getenv("DEEPSEEK_API_KEY"):
         raise RuntimeError("DEEPSEEK_API_KEY is required for OpenHands.")
     if not instruction or len(instruction) > 4000:
@@ -127,24 +131,89 @@ def run_openhands(target: Path, instruction: str, progress=None) -> str:
             if unpack.exit_code != 0:
                 raise RuntimeError("Could not unpack source snapshot in the OpenHands workspace.")
             say("OpenHands is working on the task...")
-            conversation = Conversation(agent=agent, workspace=workspace)
+            if not job_id:
+                raise RuntimeError("Hunter job ID required for live OpenHands control.")
+            session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "hunter-openhands:" + job_id))
+            db_base = os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/hunter_openhands_sessions"
+            db_key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+            def session_db(method="GET", query="", body=None):
+                req = urllib.request.Request(db_base + query,
+                    data=json.dumps(body).encode() if body is not None else None,
+                    method=method, headers={"apikey":db_key,"Authorization":"Bearer "+db_key,
+                    "Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=representation"})
+                with urllib.request.urlopen(req, timeout=20) as response:
+                    raw = response.read()
+                    return json.loads(raw) if raw else []
+            job_req = urllib.request.Request(os.environ["SUPABASE_URL"].rstrip("/") + "/rest/v1/hunter_jobs?id=eq." + job_id + "&select=status",
+                headers={"apikey":db_key,"Authorization":"Bearer "+db_key})
+            with urllib.request.urlopen(job_req, timeout=15) as response:
+                job_rows = json.loads(response.read() or "[]")
+            initial_status = job_rows[0].get("status", "running") if job_rows else "running"
+            session_db("POST", "?on_conflict=job_id", {"job_id":job_id,"conversation_id":session_id,"status":initial_status})
+            conversation = Conversation(agent=agent, workspace=workspace,
+                persistence_dir=str(ROOT / "runs" / "openhands-sessions" / job_id / "conversation"),
+                conversation_id=uuid.UUID(session_id))
             try:
                 conversation.send_message(
                     "You are the coding executor for Hunter, a defensive security agent. "
                     "Work only inside /workspace/project, which contains a disposable copy of an "
-                    "owner-authorised repository. Task: " + instruction + "\n\n"
-                    "Rules: do not access or test external live systems; do not exploit, exfiltrate, "
-                    "persist, or access credentials. Do not search for or reveal secrets. Do not "
-                    "modify files outside /workspace/project. Do not commit, push, deploy, publish, "
-                    "or change production settings. You may inspect source, edit files, run local "
-                    "builds/tests and debug failures in this disposable copy. Do not claim tests passed "
-                    "unless you actually ran them. Preserve existing project conventions. At the end, "
-                    "summarise files changed, commands/tests run and their actual results. Hunter will "
-                    "independently review every change before it can be applied."
+                    "owner-authorised repository. Task: " + instruction + "\\n\\n"
+                    "Do not test external live systems, access credentials, or modify files outside "
+                    "/workspace/project. Do not commit, push, deploy, or change production settings. "
+                    "Run local tests only and report their actual results. Hunter independently reviews changes."
                 )
-                conversation.run()
+                run_thread = threading.Thread(target=conversation.run, daemon=True)
+                run_thread.start()
+                paused = False
+                last_terminal_id = None
+                while run_thread.is_alive() or paused:
+                    rows = session_db("GET", "?job_id=eq." + job_id + "&select=status,terminal_command,terminal_request_id,agent_message,agent_message_id,agent_message_ack_id")
+                    control = rows[0] if rows else {}
+                    state = control.get("status", "running")
+                    if state in ("stopped", "cancelled", "rejected"):
+                        conversation.interrupt()
+                        raise RuntimeError("OpenHands session stopped by Hunter.")
+                    if state == "paused" and not paused:
+                        conversation.pause()
+                        workspace.pause()
+                        paused = True
+                    elif state == "running" and paused:
+                        workspace.resume()
+                        paused = False
+                        if not run_thread.is_alive():
+                            run_thread = threading.Thread(target=conversation.run, daemon=True)
+                            run_thread.start()
+                    message_id = control.get("agent_message_id")
+                    message_text = control.get("agent_message")
+                    if message_id and message_id != control.get("agent_message_ack_id") and message_text:
+                        conversation.send_message(message_text[:4000])
+                        session_db("PATCH", "?job_id=eq." + job_id, {"agent_message_ack_id":message_id})
+                        if not run_thread.is_alive() and not paused:
+                            run_thread = threading.Thread(target=conversation.run, daemon=True)
+                            run_thread.start()
+                    request_id = control.get("terminal_request_id")
+                    command = control.get("terminal_command")
+                    if paused and request_id and request_id != last_terminal_id and command:
+                        last_terminal_id = request_id
+                        try:
+                            workspace.resume()
+                            result = workspace.execute_command(command, timeout=120)
+                            output = ((result.stdout or "") + (result.stderr or ""))[-12000:]
+                        except Exception as exc:
+                            output = "Terminal error: " + str(exc)
+                        finally:
+                            workspace.pause()
+                        session_db("PATCH", "?job_id=eq." + job_id, {"terminal_response":output,"terminal_response_id":request_id})
+                    events = []
+                    for event in list(conversation.state.events)[-80:]:
+                        try: events.append(event.model_dump(mode="json"))
+                        except Exception: events.append({"event":str(event)[:2000]})
+                    session_db("PATCH", "?job_id=eq." + job_id, {"events":events,"status":"paused" if paused else "running"})
+                    time.sleep(1.5)
+                run_thread.join()
                 answer = get_agent_final_response(conversation.state.events)[:20000]
             finally:
+                session_db("PATCH", "?job_id=eq." + job_id, {"status":"finished"})
                 conversation.close()
             say("Collecting the proposed changes for Hunter review...")
             result_archive = tmp / "result.tar.gz"

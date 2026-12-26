@@ -1,0 +1,241 @@
+import { inspectWebsite, researchWeb } from "./discover";
+import { readGithubRepository } from "./github-repository";
+import { memoryDb } from "./memory";
+
+type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; tool_call_id?: string; name?: string; tool_calls?: unknown[] };
+type Emit = (text: string) => void;
+
+const definitions = [
+  {
+    type: "function",
+    function: { name: "inspect_openhands_session", description: "Inspect the live OpenHands conversation event history and session status for a Hunter job.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["job_id"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "send_openhands_message", description: "Send a follow-up instruction directly into a live OpenHands conversation and let it continue in the same workspace.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, message: { type: "string", minLength: 1, maxLength: 4000 } }, required: ["job_id", "message"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "openhands_terminal", description: "Run a command in the live OpenHands Docker workspace terminal. Pause the OpenHands agent first; commands are limited to the authorised disposable workspace.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, command: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["job_id", "command"], additionalProperties: false } }
+  },
+
+  {
+    type: "function",
+    function: { name: "list_active_jobs", description: "Inspect Hunter's current approved audit and OpenHands jobs, including status and recent progress.", parameters: { type: "object", properties: {}, additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "inspect_job_session", description: "Read saved progress and output for a Hunter job by ID.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["job_id"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "control_job", description: "Pause, resume, or stop a Hunter audit/OpenHands task.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, action: { type: "string", enum: ["pause", "resume", "stop"] } }, required: ["job_id", "action"], additionalProperties: false } }
+  },
+
+  {
+    type: "function",
+    function: {
+      name: "list_available_tools",
+      description: "Discover the tools Hunter can currently execute and their safety boundaries.",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "research_public_web",
+      description: "Search and compare public web sources for a topic. Read-only; no login or active testing.",
+      parameters: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 1200 } }, required: ["query"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "inspect_public_website",
+      description: "Passively crawl public pages on an HTTP(S) website. Does not log in, submit forms, click controls, or probe vulnerabilities.",
+      parameters: { type: "object", properties: { url: { type: "string", minLength: 8, maxLength: 2000 } }, required: ["url"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_github_repository",
+      description: "Read a public GitHub repository and its source/documentation. Does not execute code or imply authorization to test.",
+      parameters: { type: "object", properties: { url: { type: "string", minLength: 20, maxLength: 2000 } }, required: ["url"], additionalProperties: false }
+    }
+  }
+] as const;
+
+const catalog = [
+  { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
+  { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
+  { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
+  { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
+  { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
+  { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
+  { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
+  { name: "research_public_web", purpose: "Search and compare public sources.", boundary: "Read-only browsing." },
+  { name: "inspect_public_website", purpose: "Passively crawl public website pages.", boundary: "No authentication, form submission, clicking, or active probing." },
+  { name: "read_github_repository", purpose: "Read public GitHub source and documentation.", boundary: "No code execution; repository visibility is not testing authorization." }
+];
+
+async function execute(name: string, raw: string, emit: Emit) {
+  let args: Record<string, unknown>;
+  try { args = JSON.parse(raw || "{}"); }
+  catch { throw new Error("Tool arguments were not valid JSON."); }
+
+  if (name === "list_available_tools") return catalog;
+  if (name === "inspect_openhands_session") {
+    const id = args.job_id;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=job_id,conversation_id,status,events,updated_at");
+    if (!rows.length) throw new Error("No live OpenHands session exists for this job.");
+    return rows[0];
+  }
+  if (name === "send_openhands_message") {
+    const id = args.job_id, message = args.message;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof message !== "string" || !message.trim() || message.length > 4000) throw new Error("Invalid OpenHands message.");
+    const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=status");
+    if (!rows.length || !["running", "paused"].includes(rows[0].status)) throw new Error("No active OpenHands session for this job.");
+    const messageId = crypto.randomUUID();
+    await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + id, { agent_message: message, agent_message_id: messageId });
+    return { job_id: id, queued: true, message_id: messageId, note: "The live OpenHands worker will inject this message into the same conversation." };
+  }
+  if (name === "openhands_terminal") {
+    const id = args.job_id, command = args.command;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof command !== "string" || !command.trim() || command.length > 2000) throw new Error("Invalid terminal request.");
+    const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=status");
+    if (!rows.length || rows[0].status !== "paused") throw new Error("Pause the live OpenHands agent before using its terminal.");
+    const requestId = crypto.randomUUID();
+    await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + id, { terminal_command: command, terminal_request_id: requestId, terminal_response: null, terminal_response_id: null });
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const latest = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=terminal_response,terminal_response_id");
+      if (latest[0]?.terminal_response_id === requestId) return { output: latest[0].terminal_response || "" };
+    }
+    throw new Error("OpenHands terminal command timed out.");
+  }
+
+  if (name === "list_active_jobs") {
+    const rows = await memoryDb("hunter_jobs", "GET", "?status=in.(awaiting_approval,queued,running,paused)&select=id,target_name,status,result,created_at&order=created_at.desc&limit=12");
+    return rows.map((row: any) => ({ id: row.id, target: row.target_name, status: row.status, created_at: row.created_at, recent_output: String(row.result || "").slice(-5000) }));
+  }
+  if (name === "inspect_job_session") {
+    const id = args.job_id;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    const rows = await memoryDb("hunter_jobs", "GET", `?id=eq.${encodeURIComponent(id)}&select=id,target_name,status,result,created_at`);
+    if (!rows.length) throw new Error("Job not found.");
+    const row = rows[0];
+    return { id: row.id, target: row.target_name, status: row.status, created_at: row.created_at, output: String(row.result || "").slice(-12000) };
+  }
+  if (name === "control_job") {
+    const id = args.job_id, action = args.action;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || !["pause", "resume", "stop"].includes(String(action))) throw new Error("Invalid job control request.");
+    const rows = await memoryDb("hunter_jobs", "GET", `?id=eq.${encodeURIComponent(id)}&select=id,status`);
+    if (!rows.length) throw new Error("Job not found.");
+    const current = rows[0].status;
+    if (action === "pause" && current !== "running") throw new Error("Only running jobs can be paused.");
+    if (action === "resume" && current !== "paused") throw new Error("Only paused jobs can be resumed.");
+    if (action === "stop" && !["awaiting_approval", "queued", "running", "paused"].includes(current)) throw new Error("Job is already finished.");
+    const next = action === "pause" ? "paused" : action === "resume" ? "running" : "rejected";
+    const changed = await memoryDb("hunter_jobs", "PATCH", `?id=eq.${encodeURIComponent(id)}&status=eq.${current}`, { status: next, ...(action === "stop" ? { result: "Stopped by Hunter agent.", access_grant_type: "none" } : {}) });
+    try { await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + encodeURIComponent(id), { status: action === "stop" ? "stopped" : next }); } catch { /* Non-OpenHands job. */ }
+    if (!changed.length) throw new Error("Job state changed concurrently; inspect it again.");
+    return { id, status: next };
+  }
+  if (name === "research_public_web") {
+    const query = args.query;
+    if (typeof query !== "string" || query.trim().length < 2 || query.length > 1200) throw new Error("Invalid research query.");
+    emit("Hunter selected public-web research: " + query.slice(0, 100));
+    return await researchWeb(query.trim(), emit);
+  }
+  if (name === "inspect_public_website") {
+    const url = args.url;
+    if (typeof url !== "string" || url.length > 2000) throw new Error("Invalid website URL.");
+    emit("Hunter selected a passive website inspection: " + url.slice(0, 120));
+    return await inspectWebsite(url, emit);
+  }
+  if (name === "read_github_repository") {
+    const url = args.url;
+    if (typeof url !== "string" || !/^https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/(?:tree|blob)\/[^\s]+)?$/i.test(url)) {
+      throw new Error("Provide a GitHub repository, tree, or blob URL.");
+    }
+    emit("Hunter selected GitHub source inspection: " + url.slice(0, 140));
+    return await readGithubRepository(url, emit);
+  }
+  throw new Error("Tool is not registered: " + name);
+}
+
+/**
+ * Model-directed tool loop. The model discovers the allowlisted registry,
+ * chooses tools, observes their outputs, and decides whether another call is
+ * needed. Hard limits prevent runaway loops; tools remain server-side allowlisted.
+ */
+export async function runAgentToolLoop(
+  system: string,
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  emit: Emit,
+  maxRounds = 4
+): Promise<string> {
+  const apiKey = process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured.");
+  const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
+  let calls = 0;
+
+  for (let round = 0; round < maxRounds; round++) {
+    emit(round === 0 ? "Hunter is deciding which available tools are needed..." : "Hunter is evaluating tool results and deciding the next action...");
+    const response = await fetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro",
+        messages: history,
+        tools: definitions,
+        tool_choice: "auto",
+        parallel_tool_calls: false,
+        temperature: 0.2,
+        max_tokens: 6000
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || "DeepSeek tool-selection request failed.");
+    const message = data.choices?.[0]?.message;
+    if (!message) throw new Error("DeepSeek returned no assistant message.");
+
+    if (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0) {
+      if (typeof message.content !== "string") throw new Error("Hunter returned an empty response.");
+      return message.content;
+    }
+
+    history.push({ role: "assistant", content: message.content || "", tool_calls: message.tool_calls });
+    for (const call of message.tool_calls) {
+      calls++;
+      if (calls > 6) {
+        history.push({ role: "tool", tool_call_id: call.id, name: call.function?.name || "unknown", content: "Tool-call budget reached. Stop tool use and report what is known and unknown." });
+        break;
+      }
+      const name = String(call.function?.name || "");
+      emit("Executing discovered tool: " + name);
+      let result: unknown;
+      try { result = await execute(name, String(call.function?.arguments || "{}"), emit); }
+      catch (error) { result = { error: error instanceof Error ? error.message : "Tool execution failed." }; }
+      const serialized = typeof result === "string" ? result : JSON.stringify(result);
+      history.push({ role: "tool", tool_call_id: call.id, name, content: (serialized || "null").slice(0, 60000) });
+    }
+  }
+
+  history.push({ role: "user", content: "Tool-call budget is exhausted. Give the best supported answer now, clearly separating verified evidence from unknowns." });
+  const final = await fetch("https://api.deepseek.com/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro", messages: history, temperature: 0.2, max_tokens: 6000 }),
+    signal: AbortSignal.timeout(90000)
+  });
+  const data = await final.json();
+  if (!final.ok) throw new Error(data.error?.message || "DeepSeek final response failed.");
+  const content = data.choices?.[0]?.message?.content;
+  if (typeof content !== "string") throw new Error("Hunter returned an empty final response.");
+  return content;
+}
