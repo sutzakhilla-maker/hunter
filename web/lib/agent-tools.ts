@@ -1,0 +1,149 @@
+import { inspectWebsite, researchWeb } from "./discover";
+import { readGithubRepository } from "./github-repository";
+
+type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; tool_call_id?: string; name?: string; tool_calls?: unknown[] };
+type Emit = (text: string) => void;
+
+const definitions = [
+  {
+    type: "function",
+    function: {
+      name: "list_available_tools",
+      description: "Discover the tools Hunter can currently execute and their safety boundaries.",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "research_public_web",
+      description: "Search and compare public web sources for a topic. Read-only; no login or active testing.",
+      parameters: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 1200 } }, required: ["query"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "inspect_public_website",
+      description: "Passively crawl public pages on an HTTP(S) website. Does not log in, submit forms, click controls, or probe vulnerabilities.",
+      parameters: { type: "object", properties: { url: { type: "string", minLength: 8, maxLength: 2000 } }, required: ["url"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_github_repository",
+      description: "Read a public GitHub repository and its source/documentation. Does not execute code or imply authorization to test.",
+      parameters: { type: "object", properties: { url: { type: "string", minLength: 20, maxLength: 2000 } }, required: ["url"], additionalProperties: false }
+    }
+  }
+] as const;
+
+const catalog = [
+  { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
+  { name: "research_public_web", purpose: "Search and compare public sources.", boundary: "Read-only browsing." },
+  { name: "inspect_public_website", purpose: "Passively crawl public website pages.", boundary: "No authentication, form submission, clicking, or active probing." },
+  { name: "read_github_repository", purpose: "Read public GitHub source and documentation.", boundary: "No code execution; repository visibility is not testing authorization." }
+];
+
+async function execute(name: string, raw: string, emit: Emit) {
+  let args: Record<string, unknown>;
+  try { args = JSON.parse(raw || "{}"); }
+  catch { throw new Error("Tool arguments were not valid JSON."); }
+
+  if (name === "list_available_tools") return catalog;
+  if (name === "research_public_web") {
+    const query = args.query;
+    if (typeof query !== "string" || query.trim().length < 2 || query.length > 1200) throw new Error("Invalid research query.");
+    emit("Hunter selected public-web research: " + query.slice(0, 100));
+    return await researchWeb(query.trim(), emit);
+  }
+  if (name === "inspect_public_website") {
+    const url = args.url;
+    if (typeof url !== "string" || url.length > 2000) throw new Error("Invalid website URL.");
+    emit("Hunter selected a passive website inspection: " + url.slice(0, 120));
+    return await inspectWebsite(url, emit);
+  }
+  if (name === "read_github_repository") {
+    const url = args.url;
+    if (typeof url !== "string" || !/^https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/(?:tree|blob)\/[^\s]+)?$/i.test(url)) {
+      throw new Error("Provide a GitHub repository, tree, or blob URL.");
+    }
+    emit("Hunter selected GitHub source inspection: " + url.slice(0, 140));
+    return await readGithubRepository(url, emit);
+  }
+  throw new Error("Tool is not registered: " + name);
+}
+
+/**
+ * Model-directed tool loop. The model discovers the allowlisted registry,
+ * chooses tools, observes their outputs, and decides whether another call is
+ * needed. Hard limits prevent runaway loops; tools remain server-side allowlisted.
+ */
+export async function runAgentToolLoop(
+  system: string,
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  emit: Emit,
+  maxRounds = 4
+): Promise<string> {
+  const apiKey = process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured.");
+  const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
+  let calls = 0;
+
+  for (let round = 0; round < maxRounds; round++) {
+    emit(round === 0 ? "Hunter is deciding which available tools are needed..." : "Hunter is evaluating tool results and deciding the next action...");
+    const response = await fetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro",
+        messages: history,
+        tools: definitions,
+        tool_choice: "auto",
+        parallel_tool_calls: false,
+        temperature: 0.2,
+        max_tokens: 6000
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || "DeepSeek tool-selection request failed.");
+    const message = data.choices?.[0]?.message;
+    if (!message) throw new Error("DeepSeek returned no assistant message.");
+
+    if (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0) {
+      if (typeof message.content !== "string") throw new Error("Hunter returned an empty response.");
+      return message.content;
+    }
+
+    history.push({ role: "assistant", content: message.content || "", tool_calls: message.tool_calls });
+    for (const call of message.tool_calls) {
+      calls++;
+      if (calls > 6) {
+        history.push({ role: "tool", tool_call_id: call.id, name: call.function?.name || "unknown", content: "Tool-call budget reached. Stop tool use and report what is known and unknown." });
+        break;
+      }
+      const name = String(call.function?.name || "");
+      emit("Executing discovered tool: " + name);
+      let result: unknown;
+      try { result = await execute(name, String(call.function?.arguments || "{}"), emit); }
+      catch (error) { result = { error: error instanceof Error ? error.message : "Tool execution failed." }; }
+      const serialized = typeof result === "string" ? result : JSON.stringify(result);
+      history.push({ role: "tool", tool_call_id: call.id, name, content: (serialized || "null").slice(0, 60000) });
+    }
+  }
+
+  history.push({ role: "user", content: "Tool-call budget is exhausted. Give the best supported answer now, clearly separating verified evidence from unknowns." });
+  const final = await fetch("https://api.deepseek.com/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro", messages: history, temperature: 0.2, max_tokens: 6000 }),
+    signal: AbortSignal.timeout(90000)
+  });
+  const data = await final.json();
+  if (!final.ok) throw new Error(data.error?.message || "DeepSeek final response failed.");
+  const content = data.choices?.[0]?.message?.content;
+  if (typeof content !== "string") throw new Error("Hunter returned an empty final response.");
+  return content;
+}
