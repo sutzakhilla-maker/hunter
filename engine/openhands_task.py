@@ -10,11 +10,12 @@ from progress import report
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("Usage: openhands_task.py TARGET_DIR INSTRUCTION")
+    if len(sys.argv) != 4:
+        raise SystemExit("Usage: openhands_task.py TARGET_DIR INSTRUCTION JOB_ID")
     target = Path(sys.argv[1]).resolve()
     instruction = sys.argv[2]
-    result = run_openhands(target, instruction, report)
+    job_id = sys.argv[3]
+    result = run_openhands(target, instruction, report, job_id)
     print(result, flush=True)
 
 
