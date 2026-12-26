@@ -167,7 +167,7 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                 paused = False
                 last_terminal_id = None
                 while run_thread.is_alive() or paused:
-                    rows = session_db("GET", "?job_id=eq." + job_id + "&select=status,terminal_command,terminal_request_id")
+                    rows = session_db("GET", "?job_id=eq." + job_id + "&select=status,terminal_command,terminal_request_id,agent_message,agent_message_id,agent_message_ack_id")
                     control = rows[0] if rows else {}
                     state = control.get("status", "running")
                     if state in ("stopped", "cancelled", "rejected"):
@@ -181,6 +181,14 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                         workspace.resume()
                         paused = False
                         if not run_thread.is_alive():
+                            run_thread = threading.Thread(target=conversation.run, daemon=True)
+                            run_thread.start()
+                    message_id = control.get("agent_message_id")
+                    message_text = control.get("agent_message")
+                    if message_id and message_id != control.get("agent_message_ack_id") and message_text:
+                        conversation.send_message(message_text[:4000])
+                        session_db("PATCH", "?job_id=eq." + job_id, {"agent_message_ack_id":message_id})
+                        if not run_thread.is_alive() and not paused:
                             run_thread = threading.Thread(target=conversation.run, daemon=True)
                             run_thread.start()
                     request_id = control.get("terminal_request_id")
