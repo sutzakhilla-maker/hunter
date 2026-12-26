@@ -124,9 +124,9 @@ export async function loadRecentWorkContext() {
       "Instruction: " + String(row.instruction || "").slice(0, 700),
       "Saved result/progress: " + String(row.result || "(no result saved)").slice(-4500),
       session ? "OpenHands conversation: " + session.conversation_id + " | session status: " + session.status + " | latest events: " + JSON.stringify(events).slice(0, 2500) : "No persisted OpenHands session metadata."
-    ].join("\\n");
+    ].join("\n");
   }));
   return summaries.length
-    ? "PERSISTENT HUNTER WORK HISTORY (from previous conversations; use this to remember prior self-inspections and continue rather than restarting):\\n" + summaries.join("\\n\\n---\\n\\n")
+    ? "PERSISTENT HUNTER WORK HISTORY (from previous conversations; use this to remember prior self-inspections and continue rather than restarting):\n" + summaries.join("\n\n---\n\n")
     : "";
 }
