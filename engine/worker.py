@@ -132,7 +132,7 @@ def run_job(job, on_progress=None):
         code, output, timed_out = stream(
             [sys.executable, "engine/openhands_task.py", str(target), openhands_match.group(1).strip(), str(job["id"])],
             on_step, 4 * 3600,
-            (lambda: job_status(job["id"])) if job.get("id") else None,
+            None,
             pause_process=False
         )
         if timed_out:
