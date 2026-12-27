@@ -27,6 +27,17 @@ Apply `supabase/migrations/20261225094710_add_hunter_memory.sql` to the Hunter S
 
 Open **Memory Manager** in the workspace to review and edit saved memories, disable memory retrieval, disable automatic saving, or delete individual/all memories. Memory is scoped to the private single-owner Hunter workspace and is accessed only by authenticated server routes. Hunter's automatic extractor is instructed not to save credentials, secrets, or sensitive personal information; review saved items regularly. Supabase remains the source of truth; Upstash is not required for this first implementation.
 
+## Run the worker with Docker
+
+Use this instead of Codespaces on a Linux machine dedicated to Hunter. Copy `.env.example` to `.env`, fill in the worker secrets, then run from the repository root:
+
+```bash
+HUNTER_UID=$(id -u) HUNTER_GID=$(id -g) DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose up -d --build
+docker compose logs -f worker
+```
+
+Set `HUNTER_WORKER=docker` in Vercel and redeploy, so "start working" no longer tries to wake a Codespace. Stop the Codespace worker.
+
 ## Find protocols
 
 ```bash

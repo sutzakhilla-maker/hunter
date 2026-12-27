@@ -1,0 +1,8 @@
+# Runs engine/worker.py. The repository is mounted by compose.yaml, not copied in.
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+COPY --from=docker:cli /usr/local/bin/docker /usr/local/bin/docker
+COPY requirements-openhands.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+ENV HOME=/tmp PYTHONUNBUFFERED=1
+CMD ["python3", "engine/worker.py"]

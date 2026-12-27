@@ -1,0 +1,26 @@
+# Hunter's worker. Use a machine dedicated to Hunter: the Docker socket gives root on the host.
+services:
+  sandbox:
+    build: ./engine
+    image: hunter-sandbox
+    command: "true"
+
+  worker:
+    build:
+      context: ./engine
+      dockerfile: Dockerfile.worker
+    depends_on:
+      sandbox:
+        condition: service_completed_successfully
+    env_file: .env
+    user: "${HUNTER_UID:?set HUNTER_UID}:${HUNTER_GID:?set HUNTER_GID}"
+    group_add:
+      - "${DOCKER_GID:?set DOCKER_GID}"
+    # Same path inside and outside, because the worker passes it to `docker run -v`.
+    working_dir: ${PWD}
+    volumes:
+      - ${PWD}:${PWD}
+      - /var/run/docker.sock:/var/run/docker.sock
+    network_mode: host
+    init: true
+    restart: unless-stopped
