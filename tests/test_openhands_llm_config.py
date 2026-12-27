@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "engine"))
-from llm_config import openhands_llm_config
+from llm_config import chat_config, openhands_llm_config, parse_json
 
 
 class OpenHandsLLMConfigTests(unittest.TestCase):
@@ -32,6 +32,20 @@ class OpenHandsLLMConfigTests(unittest.TestCase):
         self.assertEqual(config["model"], "deepseek/deepseek-v4-pro")
         self.assertEqual(config["base_url"], "https://api.deepseek.com")
         self.assertEqual(config["api_key"], "test-deepseek")
+
+    def test_nvidia_wins_and_ignores_other_providers_overrides(self):
+        env = {"NVIDIA_API_KEY": "test-nvidia", "INFERAFT_API_KEY": "old",
+               "HUNTER_LLM_BASE_URL": "https://inferaft.com/v1",
+               "OPENHANDS_MODEL": "deepseek-v4.1-flash", "HUNT_MODEL": "deepseek-v4-pro"}
+        chat, hands = chat_config(env), openhands_llm_config(env)
+        self.assertEqual(chat["model"], "moonshotai/kimi-k3.1-pro")
+        self.assertEqual(hands["model"], "openai/moonshotai/kimi-k3.1-pro")
+        for config in (chat, hands):
+            self.assertEqual(config["api_key"], "test-nvidia")
+            self.assertEqual(config["base_url"], "https://integrate.api.nvidia.com/v1")
+
+    def test_parse_json_reads_fenced_replies(self):
+        self.assertEqual(parse_json('Here:\n```json\n{"findings": []}\n```'), {"findings": []})
 
 
 if __name__ == "__main__":

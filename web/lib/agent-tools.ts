@@ -248,10 +248,18 @@ export async function runAgentToolLoop(
   signal?: AbortSignal
 ): Promise<string> {
   const within = (ms: number) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
-  const apiKey = process.env.INFERAFT_API_KEY || process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new Error("Configure INFERAFT_API_KEY or DEEPSEEK_API_KEY.");
-  const baseUrl = (process.env.HUNTER_LLM_BASE_URL || (process.env.INFERAFT_API_KEY ? "https://inferaft.com/v1" : "https://api.deepseek.com")).replace(/\/$/, "");
-  const model = process.env.HUNTER_CHAT_MODEL || (process.env.INFERAFT_API_KEY ? "deepseek-v4.1-flash" : "deepseek-v4-pro");
+  const nvidia = process.env.NVIDIA_API_KEY;
+  const apiKey = nvidia || process.env.INFERAFT_API_KEY || process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) throw new Error("Configure NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY.");
+  // NVIDIA reads only NVIDIA_* settings, so another provider's overrides cannot misroute it.
+  const baseUrl = (nvidia
+    ? process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1"
+    : process.env.HUNTER_LLM_BASE_URL || (process.env.INFERAFT_API_KEY ? "https://inferaft.com/v1" : "https://api.deepseek.com")).replace(/\/$/, "");
+  const model = nvidia
+    ? process.env.NVIDIA_MODEL || "moonshotai/kimi-k3.1-pro"
+    : process.env.HUNTER_CHAT_MODEL || (process.env.INFERAFT_API_KEY ? "deepseek-v4.1-flash" : "deepseek-v4-pro");
+  // Chat replies have a short time limit, so keep Kimi's reasoning light here.
+  const effort = nvidia ? { reasoning_effort: "low" } : {};
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
   let calls = 0;
 
@@ -262,6 +270,7 @@ export async function runAgentToolLoop(
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model,
+        ...effort,
         messages: history,
         tools: definitions,
         tool_choice: "auto",
@@ -303,7 +312,7 @@ export async function runAgentToolLoop(
   const final = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages: history, temperature: 0.2, max_tokens: 6000 }),
+    body: JSON.stringify({ model, ...effort, messages: history, temperature: 0.2, max_tokens: 6000 }),
     signal: within(90000)
   });
   const data = await final.json();

@@ -266,8 +266,8 @@ def once():
 
 if __name__ == "__main__":
     missing=[k for k in ("SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY") if not os.getenv(k)]
-    if not (os.getenv("INFERAFT_API_KEY") or os.getenv("DEEPSEEK_API_KEY")):
-        missing.append("INFERAFT_API_KEY or DEEPSEEK_API_KEY")
+    if not any(os.getenv(k) for k in ("NVIDIA_API_KEY","INFERAFT_API_KEY","DEEPSEEK_API_KEY")):
+        missing.append("NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY")
     if missing: raise SystemExit("Missing secrets: "+", ".join(missing))
     print("Worker waiting for approved jobs. Ctrl+C to stop.")
     while True:

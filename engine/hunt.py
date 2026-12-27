@@ -8,9 +8,10 @@ from reviewer import second_opinion
 from guard import authorised, find_symlinks, is_anchor
 import lessons as taught
 from sandbox import docker
+from llm_config import chat_config, parse_json
 
 ROOT = Path(__file__).resolve().parent.parent
-HUNT_MODEL = os.getenv("HUNT_MODEL", "deepseek-v4.1-flash" if os.getenv("INFERAFT_API_KEY") else "deepseek-v4-pro")
+HUNT_MODEL = chat_config()["model"]
 MAX_CALLS = int(os.getenv("MAX_CALLS", "25"))
 calls = 0
 
@@ -25,14 +26,14 @@ def call(system, user):
     body = {"model": HUNT_MODEL, "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": system + "\nReply with one JSON object only."},
                          {"role": "user", "content": user}]}
-    api_key = os.getenv("INFERAFT_API_KEY") or os.getenv("DEEPSEEK_API_KEY")
+    config = chat_config()
+    api_key, base_url = config["api_key"], config["base_url"]
     if not api_key:
-        raise RuntimeError("Configure INFERAFT_API_KEY or DEEPSEEK_API_KEY.")
-    base_url = os.getenv("HUNTER_LLM_BASE_URL", "https://inferaft.com/v1" if os.getenv("INFERAFT_API_KEY") else "https://api.deepseek.com").rstrip("/")
+        raise RuntimeError("Configure NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY.")
     req = urllib.request.Request(base_url + "/chat/completions", json.dumps(body).encode(),
         {"Authorization": "Bearer " + api_key, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=900) as r:
-        return json.loads(json.load(r)["choices"][0]["message"]["content"])
+        return parse_json(json.load(r)["choices"][0]["message"]["content"])
 
 def safe_write(work, rel, text):
     """Write inside the work folder only, even if a test planted a symlink."""

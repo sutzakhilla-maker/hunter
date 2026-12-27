@@ -78,7 +78,7 @@ type Emit = (text: string) => void;
 /** Streams activity lines when the client asks for them; plain JSON otherwise. */
 export async function POST(req: NextRequest) {
   if (!(await hasSession())) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
-  if (!process.env.DEEPSEEK_API_KEY) return NextResponse.json({ error: "Server setup incomplete: DEEPSEEK_API_KEY is missing." }, { status: 503 });
+  if (!(process.env.NVIDIA_API_KEY || process.env.INFERAFT_API_KEY || process.env.DEEPSEEK_API_KEY)) return NextResponse.json({ error: "Server setup incomplete: no model API key is set." }, { status: 503 });
   if (!req.headers.get("accept")?.includes("application/x-ndjson")) return runTracked(req, () => {});
 
   const encoder = new TextEncoder();

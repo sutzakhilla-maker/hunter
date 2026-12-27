@@ -92,7 +92,7 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
     llm_config = openhands_llm_config()
     api_key = llm_config["api_key"]
     if not api_key:
-        raise RuntimeError("Configure INFERAFT_API_KEY or DEEPSEEK_API_KEY for OpenHands.")
+        raise RuntimeError("Configure NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY for OpenHands.")
     if not instruction or len(instruction) > 4000:
         raise ValueError("OpenHands task must be between 1 and 4000 characters.")
     target = target.resolve()
