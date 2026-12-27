@@ -321,7 +321,7 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
             patch_path.write_text(patch)
             say(f"OpenHands proposed {len(changes)} diff lines. Saved for independent review.")
             return (
-                answer + "\n\n" + ("OpenHands did not complete; this is a partial workspace snapshot.\n" if run_errors else "OpenHands task completed in an isolated disposable Docker workspace.\n")
+                answer + "\n\n" + ("OpenHands did not complete; this is a partial workspace snapshot.\n" if run_errors else "OpenHands task completed in an isolated disposable Docker workspace.\n") +
                 f"Files changed: {len({line[4:] for line in changes if line.startswith('+++ ')})}\n"
                 f"Patch: {patch_path.relative_to(ROOT)}\n"
                 "No changes were applied to the original target, committed, pushed or deployed. "
