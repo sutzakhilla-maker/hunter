@@ -88,7 +88,7 @@ export async function extractAndSaveMemories(conversationId: string, userText: s
     const candidates = Array.isArray(parsed.memories) ? parsed.memories.slice(0, 3) : [];
     for (const item of candidates) {
       if (typeof item?.content !== "string") continue;
-      const content = item.content.trim().replace(/\\s+/g, " ").replace(/\\.{2,}$/g, "").slice(0, 140);
+      const content = item.content.trim().replace(/\s+/g, " ").replace(/\.{2,}$/g, "").slice(0, 140);
       if (content.length < 3 || /(?:password|api[_ -]?key|secret|recovery code|private key|seed phrase|diagnos(?:is|ed)|medical condition|medication|mental health|sexual orientation|sex life|religion|ethnicity|race|political affiliation|home address|passport|national id)/i.test(content)) continue;
       const category = ["preference", "project", "decision", "context"].includes(item.category) ? item.category : "context";
       const importance = Math.max(1, Math.min(5, Number(item.importance) || 3));
