@@ -267,15 +267,53 @@ export default function Home() {
     if (!text || busy) return;
     const next = [...messages, { role: "user" as const, content: text }];
     const startedIn = conversationId;
+    const isCommand = text.startsWith("/");
+    const runId = isCommand ? null : crypto.randomUUID();
+    const requestBody = isCommand
+      ? { text, conversationId }
+      : { conversationId, runId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) };
+    if (runId) sessionStorage.setItem("hunter-pending-chat-run", runId);
     setMessages(next); setDraft(""); setBusy(true); setError("");
     try {
-      const isCommand = text.startsWith("/");
       setActivity(isCommand ? "Running the command..." : "Sending...");
-      const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
-        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
-        body: JSON.stringify(isCommand ? { text, conversationId } : { conversationId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) })
-      });
-      const data = await readReply(res, setActivity);
+      let data: any;
+      try {
+        const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
+          method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
+          body: JSON.stringify(requestBody)
+        });
+        data = await readReply(res, setActivity);
+      } catch (initialError) {
+        if (!runId) throw initialError;
+        setActivity("Connection interrupted. Recovering the saved request...");
+        let retried = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const statusRes = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
+          if (statusRes?.ok) {
+            const saved = await statusRes.json();
+            if (saved.status === "completed" && typeof saved.assistant_reply === "string") {
+              data = { reply: saved.assistant_reply, conversationId: saved.conversation_id };
+              break;
+            }
+            const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
+            if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
+              retried = true;
+              setActivity("Resuming from the last saved checkpoint...");
+              try {
+                const retry = await fetch("/api/chat", {
+                  method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
+                  body: JSON.stringify({ conversationId: saved.conversation_id || startedIn, runId, messages: saved.messages_json || requestBody.messages })
+                });
+                data = await readReply(retry, setActivity);
+                break;
+              } catch { /* Check the durable run record again; the worker may still be finishing. */ }
+            }
+          }
+          await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+        if (!data) throw new Error("Hunter saved this request, but it has not finished yet. Reopen this chat to recover it.");
+      }
+      if (runId) sessionStorage.removeItem("hunter-pending-chat-run");
       // If you moved to another chat while waiting, leave that chat alone.
       if (openChat.current !== startedIn) { refreshConversations(); return; }
       setMessages([...next, { role: "assistant", content: data.reply, at: Date.now() }]);
