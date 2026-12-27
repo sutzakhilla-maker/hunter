@@ -75,19 +75,25 @@ export async function POST(req: NextRequest) {
 
   const encoder = new TextEncoder();
   let open = true;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event: object) => {
-        if (open) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        if (open) controller.enqueue(encoder.encode(JSON.stringify(event) + "\\n"));
       };
-      const res = await runTracked(req, text => send({ type: "activity", text }));
-      const data = await res.json();
-      send(res.ok ? { type: "done", data } : { type: "error", error: data.error });
-      if (open) controller.close();
+      heartbeat = setInterval(() => send({ type: "ping" }), 15000);
+      try {
+        const res = await runTracked(req, text => send({ type: "activity", text }));
+        const data = await res.json();
+        send(res.ok ? { type: "done", data } : { type: "error", error: data.error });
+        if (open) controller.close();
+      } finally {
+        if (heartbeat) clearInterval(heartbeat);
+      }
     },
-    cancel() { open = false; }
+    cancel() { open = false; if (heartbeat) clearInterval(heartbeat); }
   });
-  return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform" } });
+  return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" } });
 }
 
 
