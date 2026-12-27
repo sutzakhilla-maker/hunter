@@ -117,10 +117,10 @@ def run_job(job, on_progress=None):
     # job grant/approval queue and is restricted to disposable OpenHands snapshots.
     if instruction.startswith("PREPARE "):
         parts = instruction.split()
-        if job.get("grant") != "once" or len(parts) != 3 or name == "hunter-self":
+        if job.get("grant") != "once" or len(parts) != 2 or name == "hunter-self":
             return "rejected", "Preparing a target needs a fresh Allow once approval."
         p = subprocess.run([sys.executable, "engine/research.py", "prepare", parts[1], "--name", name,
-                            "--basis", "bounty", "--policy-url", parts[2]], cwd=ROOT, input=name + "\n",
+                            ], cwd=ROOT, input=name + "\n",
                            capture_output=True, text=True, timeout=600,
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         if p.returncode:
@@ -133,7 +133,7 @@ def run_job(job, on_progress=None):
     is_self = name == "hunter-self"
     target = ROOT if is_self else ROOT / "targets" / name
     if not is_self and not authorised(ROOT, target):
-        return "rejected", f"targets/{name} is not authorised. Prepare it with the owner/bounty basis first."
+        return "rejected", f"targets/{name} is not authorised. Prepare it with the permission confirmation first."
     steps = []
 
     def on_step(message):
