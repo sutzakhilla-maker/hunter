@@ -157,7 +157,16 @@ async function runTracked(req: NextRequest, emit: Emit) {
         return NextResponse.json({ error: "This request is already running. Waiting for its existing run.", runPending: true, runId }, { status: 409 });
       }
     }
-    const response = await handle(req, emit);
+    // Keep long-running serverless work fresh so a reconnect cannot mistake it for a dead run.
+    const heartbeat = setInterval(() => {
+      memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}&status=eq.running`, { updated_at: new Date().toISOString() }).catch(() => {});
+    }, 30000);
+    let response: NextResponse;
+    try {
+      response = await handle(req, emit);
+    } finally {
+      clearInterval(heartbeat);
+    }
     const payload = await response.clone().json().catch(() => ({}));
     if (response.ok && typeof payload.reply === "string") {
       await memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}`, {
