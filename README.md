@@ -60,8 +60,7 @@ A search result is not permission to test it.
 ## Authorise a target
 
 ```bash
-python3 engine/research.py prepare https://github.com/OWNER/REPO --name demo --basis owner
-# bounty: --basis bounty --policy-url https://link-to-the-rules
+python3 engine/research.py prepare https://github.com/OWNER/REPO --name demo
 ```
 
 ## Audit
@@ -105,7 +104,7 @@ Hunter uses DeepSeek as its reasoning model and OpenHands coding model. Its reas
 4. Ask naturally: `Run a local audit on target demo focusing on withdrawals`, or use `/audit demo Focus on withdrawals`.
 5. Hunter displays **Allow once**, **Allow always**, and **Decline** before a job can access the Codespace. Persistent permission can be revoked in the workspace header.
 
-Codespace access defaults to denied. Public research (for example, `Audit Binance`) remains passive and does not request Codespace access. The worker independently requires a server-issued grant and still checks `scope.json` before auditing. A public search result or company name is never treated as permission to test a live system.
+Codespace access defaults to denied. Public research (for example, `Audit Binance`) remains passive and does not request Codespace access. The worker independently requires a server-issued grant and checks `scope.json` before local code analysis. A public search result or company name is never treated as permission to probe a live system.
 
 ## Limits
 
