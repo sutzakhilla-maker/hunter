@@ -60,6 +60,19 @@ def stream(args, on_step, timeout, stopped=None, pause_process=True):
     timer = threading.Timer(timeout, expire)
     timer.start()
 
+    def containers(command):
+        """Audit containers run under the Docker daemon, so process signals don't reach them."""
+        try:
+            status = {"pause": "running", "unpause": "paused", "kill": None}[command]
+            query = ["docker", "ps", "-q", "--filter", "name=^hunt-"]
+            if status:
+                query += ["--filter", "status=" + status]
+            ids = subprocess.run(query, capture_output=True, text=True, timeout=30).stdout.split()
+            if ids:
+                subprocess.run(["docker", command, *ids], capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print("Container control failed:", exc)
+
     def watch():
         paused = False
         while p.poll() is None:
@@ -68,13 +81,17 @@ def stream(args, on_step, timeout, stopped=None, pause_process=True):
             if state == "paused" and pause_process and not paused:
                 try: os.killpg(p.pid, signal.SIGSTOP)
                 except ProcessLookupError: return
+                containers("pause")
                 paused = True
             elif state == "running" and pause_process and paused:
+                containers("unpause")
                 try: os.killpg(p.pid, signal.SIGCONT)
                 except ProcessLookupError: return
                 paused = False
             elif state not in ("running", "paused"):
                 kill()
+                if pause_process:
+                    containers("kill")
                 return
 
     if stopped:
@@ -240,6 +257,9 @@ def once():
             "hunter_jobs", "PATCH", f"?id=eq.{ident}&status=eq.running", {"result": with_activity("", steps)}))
     except Exception as exc:
         status, result = "failed", str(exc)
+    # Work that finishes while paused is kept and delivered on resume.
+    while job_status(job["id"]) == "paused":
+        time.sleep(3)
     api("hunter_jobs", "PATCH", f"?id=eq.{ident}&status=eq.running", {"status":status,"result":result[:100000]})
     print("Job", status)
     return True

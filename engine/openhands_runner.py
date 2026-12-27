@@ -185,15 +185,17 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                             conversation.pause()
                             workspace.pause()
                             paused = True
+                            say("Paused. The agent and its sandbox are frozen.")
                         elif state == "running" and paused:
                             workspace.resume()
                             paused = False
-                            if not run_thread.is_alive():
-                                run_thread = threading.Thread(target=conversation.run, daemon=True)
-                                run_thread.start()
+                            say("Resumed. Continuing where I left off.")
+                            run_thread.join(timeout=30)
+                            run_thread = threading.Thread(target=conversation.run, daemon=True)
+                            run_thread.start()
                         message_id = control.get("agent_message_id")
                         message_text = control.get("agent_message")
-                        if message_id and message_id != control.get("agent_message_ack_id") and message_text:
+                        if not paused and message_id and message_id != control.get("agent_message_ack_id") and message_text:
                             conversation.send_message(message_text[:4000])
                             session_db("PATCH", "?job_id=eq." + job_id, {"agent_message_ack_id":message_id})
                             if not run_thread.is_alive() and not paused:

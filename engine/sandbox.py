@@ -1,5 +1,5 @@
 """Container limits for running untrusted target code. Self-repair cannot change this file."""
-import os, subprocess, uuid
+import os, subprocess, time, uuid
 
 IMAGE = "hunter-sandbox"
 
@@ -11,10 +11,19 @@ def docker(work, command, network=False, timeout=1800):
             "-v", f"{work}:/work", "-w", "/work", "-e", "HOME=/work/.h", "-e", "CARGO_HOME=/work/.h/cargo"]
     if not network:
         args += ["--network", "none", "-e", "CARGO_NET_OFFLINE=true"]
-    try:
-        p = subprocess.run(args + [IMAGE, "bash", "-c", command], capture_output=True, text=True,
-                           errors="replace", timeout=timeout)
-        return p.returncode, p.stdout + p.stderr
-    except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "kill", name], capture_output=True)
-        return 124, "TIMEOUT"
+    p = subprocess.Popen(args + [IMAGE, "bash", "-c", command], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, errors="replace")
+    used = 0.0
+    while True:
+        started = time.monotonic()
+        try:
+            out = p.communicate(timeout=5)[0]
+            return p.returncode, out
+        except subprocess.TimeoutExpired:
+            # Each step counts for at most 5s, so a long pause costs almost nothing.
+            used += min(time.monotonic() - started, 5)
+            if used >= timeout:
+                subprocess.run(["docker", "kill", name], capture_output=True)
+                p.kill()
+                p.communicate()
+                return 124, "TIMEOUT"
