@@ -251,9 +251,9 @@ async function handle(req: NextRequest, emit: Emit) {
     const prep = lastUser.match(/^\s*prepare\s+([A-Za-z0-9_-]{1,48})\s+for\s+audit\b/i);
     if (prep) {
       const target = prep[1].toLowerCase();
-      const [repo, rules] = (lastUser.match(/https:\/\/[^\s<>"']+/g) || []).map(u => u.replace(/[),.;!?]+$/, ""));
-      if (!rules || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return NextResponse.json({ reply: "Send: Prepare NAME for audit, then the GitHub repo link, then the bounty rules link.", conversationId });
-      const instruction = `PREPARE ${repo} ${rules}`;
+      const repo = (lastUser.match(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/i) || [])[0];
+      if (!repo) return NextResponse.json({ reply: "Send the GitHub repository link. No bounty or rules link is needed.", conversationId });
+      const instruction = `PREPARE ${repo}`;
       if (instruction.length > 500) return NextResponse.json({ error: "Those links are too long." }, { status: 400 });
       const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
@@ -263,7 +263,7 @@ async function handle(req: NextRequest, emit: Emit) {
       });
       if (!queued.ok) return NextResponse.json({ error: "Could not queue the job." }, { status: 503 });
       const [job] = await queued.json();
-      const prepReply = "Open the rules link and check they cover this repo. Then tap Allow once.";
+      const prepReply = "Confirm that you have permission to audit this repository, then tap Allow once.";
       let prepConversationId = conversationId;
       try { prepConversationId = await saveExchange(conversationId, lastUser, prepReply); await linkJob(job.id, prepConversationId); } catch { /* The job stays queued. */ }
       return NextResponse.json({ reply: prepReply, conversationId: prepConversationId, job: { id: job.id, target }, approvalRequest: { id: job.id, target, instruction } });
@@ -285,7 +285,7 @@ async function handle(req: NextRequest, emit: Emit) {
       });
       if (!queueResponse.ok) return NextResponse.json({ error: "Could not queue the local audit. Check the Hunter migrations." }, { status: 503 });
       const jobs = await queueResponse.json(), job = jobs[0];
-      const reply = persistent ? `Queued the audit for targets/${target}. The worker will verify the target's owner/bounty scope before running.` : `Allow Codespace access to start the audit of targets/${target}.`;
+      const reply = persistent ? `Queued the audit for targets/${target}. The worker will check that the repository was approved for a local audit before running.` : `Allow Codespace access to start the audit of targets/${target}.`;
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(job.id, savedConversationId); } catch { /* Job queue remains valid if chat history storage is unavailable. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target }, approvalRequest: persistent ? undefined : { id: job.id, target, instruction: lastUser.slice(0, 500) } });

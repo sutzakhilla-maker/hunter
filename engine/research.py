@@ -15,7 +15,7 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
-from guard import BASES, find_symlinks, is_anchor
+from guard import find_symlinks, is_anchor
 
 ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT = 45
@@ -125,16 +125,12 @@ def discover(topic, ecosystem, limit):
                       "note": "Only Solana/Anchor code is auditable. Check authorisation before cloning."}, indent=2))
 
 
-def prepare(repo_url, name, basis, policy_url):
+def prepare(repo_url, name)
     if not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", repo_url):
         raise RuntimeError("Only a direct https://github.com/OWNER/REPO URL is accepted.")
     if not name or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
         raise RuntimeError("Target name must contain only letters, numbers, _ or - (max 48).")
-    if basis not in BASES:
-        raise RuntimeError("--basis must be owner or bounty.")
-    if basis == "bounty" and not (policy_url or "").startswith("https://"):
-        raise RuntimeError("A bounty target needs --policy-url with the https link to its rules.")
-    print(f"You are stating that you may test {repo_url} (basis: {basis}).")
+    print(f"You are confirming that you have permission to run a local code audit on {repo_url}.")
     if input(f"Type the target name ({name}) to confirm: ").strip() != name:
         raise RuntimeError("Not confirmed. Nothing was cloned.")
     targets = ROOT / "targets"
@@ -151,8 +147,8 @@ def prepare(repo_url, name, basis, policy_url):
     rel = str(target.relative_to(ROOT))
     if any(x.get("path") == rel for x in scope.get("targets", [])):
         raise RuntimeError("Target is already listed in scope.json.")
-    scope.setdefault("targets", []).append({"path": rel, "authorisation": basis, "repo": repo_url,
-                                     "policy_url": policy_url, "confirmed": date.today().isoformat()})
+    scope.setdefault("targets", []).append({"path": rel, "authorisation": "user", "repo": repo_url,
+                                     "confirmed": date.today().isoformat()})
     scope_path.write_text(json.dumps(scope, indent=2) + "\n")
     print(f"Cloned to {rel} and added to scope.json.")
     if not any(is_anchor(m) for m in target.glob("programs/*/Cargo.toml")):
@@ -173,8 +169,6 @@ def main():
     p = sub.add_parser("prepare", help="Clone a repository you are authorised to test and add it to scope.json")
     p.add_argument("github_url")
     p.add_argument("--name", required=True)
-    p.add_argument("--basis", choices=BASES, required=True)
-    p.add_argument("--policy-url")
     p = sub.add_parser("discover", help="Find protocols across blockchain ecosystems")
     p.add_argument("topic")
     p.add_argument("--ecosystem", default="all")
@@ -187,7 +181,7 @@ def main():
     elif args.command == "scrape":
         scrape(args.url)
     else:
-        prepare(args.github_url, args.name, args.basis, args.policy_url)
+        prepare(args.github_url, args.name)
 
 
 if __name__ == "__main__":

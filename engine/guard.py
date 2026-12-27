@@ -4,7 +4,7 @@ import os
 import tomllib
 from pathlib import Path
 
-BASES = ("owner", "bounty")
+BASES = ("user", "owner", "bounty")
 
 
 def scope_entries(root):
@@ -13,7 +13,7 @@ def scope_entries(root):
 
 
 def authorised(root, target):
-    """True only if scope.json lists this folder with a stated basis."""
+    """True only if scope.json lists this folder with a recorded approval basis."""
     target = Path(target).resolve()
     return any(t.get("authorisation") in BASES and t.get("path")
                and (Path(root) / t["path"]).resolve() == target for t in scope_entries(root))
