@@ -25,3 +25,6 @@
 .messages article .turn{min-width:0;max-width:100%}
 .progress,.progress summary,.progress ol{min-width:0;max-width:100%}
 .progressTitle,.progress li{min-width:0;white-space:normal!important;overflow-wrap:anywhere!important;word-break:break-word}
+
+/* The pause beside the message box controls the task, so the card buttons are hidden. */
+.jobControls{display:none!important}
