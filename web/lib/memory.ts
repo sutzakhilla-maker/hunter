@@ -130,3 +130,24 @@ export async function loadRecentWorkContext() {
     ? "PERSISTENT HUNTER WORK HISTORY (from previous conversations; use this to remember prior self-inspections and continue rather than restarting):\n" + summaries.join("\n\n---\n\n")
     : "";
 }
+
+
+/** Load the durable transcript for the current conversation, not just the browser's last 20 messages. */
+export async function loadConversationHistory(conversationId: string) {
+  const rows = await memoryDb("hunter_messages", "GET",
+    "?conversation_id=eq." + encodeURIComponent(conversationId) + "&select=role,content,created_at&order=created_at.desc&limit=40");
+  return rows.reverse().map((row: any) => ({ role: row.role as "user" | "assistant", content: String(row.content || "") }));
+}
+
+/** Retrieve relevant turns from every conversation without making another model call. */
+export async function searchConversationHistory(query: string) {
+  if (!query.trim()) return [];
+  const { base, key } = config();
+  const response = await fetch(`${base}/rest/v1/rpc/hunter_search_conversation_history`, {
+    method: "POST", cache: "no-store",
+    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_query: query.slice(0, 500), p_limit: 8 })
+  });
+  if (!response.ok) throw new Error("Could not search previous Hunter conversations.");
+  return response.json() as Promise<Array<{ conversation_id: string; title: string; role: string; content: string; created_at: string }>>;
+}
