@@ -250,7 +250,7 @@ export async function runAgentToolLoop(
   const within = (ms: number) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
   const apiKey = process.env.INFERAFT_API_KEY || process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new Error("Configure INFERAFT_API_KEY or DEEPSEEK_API_KEY.");
-  const baseUrl = (process.env.HUNTER_LLM_BASE_URL || (process.env.INFERAFT_API_KEY ? "https://inferaft.com/v1" : "https://api.deepseek.com")).replace(/\\/$/, "");
+  const baseUrl = (process.env.HUNTER_LLM_BASE_URL || (process.env.INFERAFT_API_KEY ? "https://inferaft.com/v1" : "https://api.deepseek.com")).replace(/\/$/, "");
   const model = process.env.HUNTER_CHAT_MODEL || (process.env.INFERAFT_API_KEY ? "deepseek-v4.1-flash" : "deepseek-v4-pro");
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
   let calls = 0;
@@ -274,7 +274,7 @@ export async function runAgentToolLoop(
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message || "LLM tool-selection request failed.");
     const message = data.choices?.[0]?.message;
-    if (!message) throw new Error("DeepSeek returned no assistant message.");
+    if (!message) throw new Error("The model returned no assistant message.");
 
     if (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0) {
       if (typeof message.content !== "string") throw new Error("Hunter returned an empty response.");
@@ -300,10 +300,10 @@ export async function runAgentToolLoop(
   }
 
   history.push({ role: "user", content: "Tool-call budget is exhausted. Give the best supported answer now, clearly separating verified evidence from unknowns." });
-  const final = await fetch("https://api.deepseek.com/chat/completions", {
+  const final = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro", messages: history, temperature: 0.2, max_tokens: 6000 }),
+    body: JSON.stringify({ model, messages: history, temperature: 0.2, max_tokens: 6000 }),
     signal: within(90000)
   });
   const data = await final.json();
