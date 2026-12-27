@@ -3,8 +3,9 @@ import { inspectWebsite, readDocumentationExports, researchWeb } from "../../../
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
 import { askProvider, requestedProvider } from "../../../lib/models";
+import { learn } from "../../../lib/learn";
 import { wakeCodespace } from "../../../lib/codespace";
-import { extractAndSaveMemories, linkJob, loadRecentWorkContext, saveExchange, searchMemories } from "../../../lib/memory";
+import { memoryDb, extractAndSaveMemories, linkJob, loadRecentWorkContext, saveExchange, searchMemories } from "../../../lib/memory";
 import { runAgentToolLoop } from "../../../lib/agent-tools";
 
 export const runtime = "nodejs";
@@ -117,6 +118,45 @@ async function handle(req: NextRequest, emit: Emit) {
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId });
+    }
+    const study = lastUser.match(/^\s*learn\s*:\s*([\s\S]{3,200})$/i);
+    if (study) {
+      const reply = await learn(study[1].trim(), emit);
+      let savedConversationId = conversationId;
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId });
+    }
+    const training = lastUser.match(/^\s*train\s*:\s*([\s\S]{3,200})$/i);
+    if (training) {
+      const instruction = `TRAIN OpenHands: ${training[1].trim()}`;
+      const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: "training", instruction, status: "awaiting_approval", access_grant_type: "none" });
+      const reply = "Choose Allow once and I'll practise it in a fresh, disposable workspace, then keep what I learn.";
+      let savedConversationId = conversationId;
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(rows[0].id, savedConversationId); } catch { /* History is optional here. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: rows[0].id, target: "training" }, approvalRequest: { id: rows[0].id, target: "training", instruction } });
+    }
+    const lesson = lastUser.match(/^\s*lesson\s*:\s*([\s\S]{3,1000})$/i);
+    const repair = lastUser.match(/^\s*repair\s+yourself\s*:\s*([\s\S]+)$/i);
+    if (lesson || repair) {
+      const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!base || !service) return NextResponse.json({ error: "Storage is not configured." }, { status: 503 });
+      const problem = repair?.[1].trim() || "";
+      if (problem.length > 300) return NextResponse.json({ reply: "Describe the problem in 300 characters or fewer.", conversationId });
+      const instruction = `REPAIR OpenHands: fix this problem in Hunter and add a test: ${problem}`;
+      // A repair always waits for a fresh approval, even when Codespace access is persistent.
+      const saved = await fetch(`${base.replace(/\/$/, "")}/rest/v1/${lesson ? "hunter_memories" : "hunter_jobs"}`, {
+        method: "POST",
+        headers: { apikey: service, Authorization: "Bearer " + service, "Content-Type": "application/json", Prefer: "return=representation" },
+        body: JSON.stringify(lesson
+          ? { content: "LESSON: " + lesson[1].trim(), category: "decision", importance: 5 }
+          : { target_name: "hunter-self", instruction, status: "awaiting_approval", access_grant_type: "none" })
+      });
+      if (!saved.ok) return NextResponse.json({ error: "Could not save that. Check the Hunter migrations." }, { status: 503 });
+      const row = (await saved.json())[0];
+      const reply = lesson ? "Lesson saved. I'll use it in future audits." : "Choose Allow once. If I find a fix in a file I may change, I'll open a pull request for you to review.";
+      let savedConversationId = conversationId;
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); if (repair) await linkJob(row.id, savedConversationId); } catch { /* History is optional here. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId, ...(repair ? { job: { id: row.id, target: "hunter-self" }, approvalRequest: { id: row.id, target: "hunter-self", instruction } } : {}) });
     }
     const selfInspection = /\b(?:inspect|audit|review|analyse|analyze|read|understand)\b.{0,70}\b(?:yourself|itself|your own (?:code|source|repository|engine)|hunter(?:'s)? own (?:code|source|repository|engine))\b/i.test(lastUser) || /\bread about (?:yourself|itself)\b/i.test(lastUser);
     if (selfInspection) {

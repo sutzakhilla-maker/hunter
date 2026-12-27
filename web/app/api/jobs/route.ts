@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
       const { report, steps } = splitActivity(r.result);
       const stopped = r.status === "failed" || r.status === "rejected";
       const reason = stopped ? report.trim().split("\n").pop()?.slice(0, 200) : undefined;
-      return { id: r.id, target: r.target_name, status: r.status, createdAt: r.created_at, steps: steps.slice(-6), reason, report: r.status === "done" ? report : undefined };
+      return { id: r.id, target: r.target_name, status: r.status, createdAt: r.created_at, steps: steps.slice(-20), reason, report: r.status === "done" ? report : undefined };
     });
     return NextResponse.json({ jobs }, { headers: { "Cache-Control": "no-store" } });
   } catch {
