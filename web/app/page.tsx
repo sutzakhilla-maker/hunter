@@ -96,7 +96,7 @@ export default function Home() {
     fetch("/api/codespace-access", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.mode === "always" || d.mode === "denied") setAccessMode(d.mode); }).catch(() => {});
     let cancelled = false;
     const recover = async () => {
-      const runId = sessionStorage.getItem("hunter-pending-chat-run");
+      const runId = localStorage.getItem("hunter-pending-chat-run");
       if (!runId) return;
       setBusy(true); setActivity("Recovering your previous chat...");
       let retried = false;
@@ -115,7 +115,7 @@ export default function Home() {
                 setConversationId(saved.conversation_id);
                 setMessages((data.messages || []).map((m: any) => ({ role: m.role, content: m.content, at: Date.parse(m.created_at) })));
                 refreshConversations();
-                sessionStorage.removeItem("hunter-pending-chat-run");
+                localStorage.removeItem("hunter-pending-chat-run");
                 return;
               }
             }
@@ -319,7 +319,7 @@ export default function Home() {
     const requestBody = isCommand
       ? { text, conversationId }
       : { conversationId, runId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) };
-    if (runId) sessionStorage.setItem("hunter-pending-chat-run", runId);
+    if (runId) localStorage.setItem("hunter-pending-chat-run", runId);
     setMessages(next); setDraft(""); setBusy(true); setError("");
     try {
       setActivity(isCommand ? "Running the command..." : "Sending...");
@@ -360,7 +360,7 @@ export default function Home() {
         }
         if (!data) throw new Error("Hunter saved this request, but it has not finished yet. Reopen this chat to recover it.");
       }
-      if (runId) sessionStorage.removeItem("hunter-pending-chat-run");
+      if (runId) localStorage.removeItem("hunter-pending-chat-run");
       // If you moved to another chat while waiting, leave that chat alone.
       if (openChat.current !== startedIn) { refreshConversations(); return; }
       setMessages([...next, { role: "assistant", content: data.reply, at: Date.now() }]);
