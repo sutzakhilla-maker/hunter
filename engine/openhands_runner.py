@@ -77,7 +77,7 @@ def _file_map(root: Path):
         if path.is_symlink() or not path.is_file():
             continue
         rel = path.relative_to(root)
-        if any(part in {".git", "node_modules", "target", "dist", "build", ".next", ".venv"} for part in rel.parts):
+        if any(part in {".git", ".local", "node_modules", "target", "dist", "build", ".next", ".venv"} for part in rel.parts):
             continue
         try:
             data = path.read_bytes()
@@ -257,14 +257,22 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                 conversation.close()
             say("Collecting the proposed changes for Hunter review...")
             result_archive = tmp / "result.tar.gz"
-            packed = workspace.execute_command(
-                "tar -czf /workspace/result.tar.gz --exclude=node_modules --exclude=.next --exclude=.venv --exclude=target -C /workspace/project ."
-            )
-            if packed.exit_code != 0:
-                raise RuntimeError("OpenHands completed but the result snapshot could not be packaged.")
-            downloaded = workspace.file_download("/workspace/result.tar.gz", str(result_archive))
-            if not downloaded.success:
-                raise RuntimeError("Could not retrieve the OpenHands result snapshot.")
+            # The written report must survive even if the changed files cannot be collected.
+            try:
+                packed = workspace.execute_command(
+                    "tar -czf /workspace/result.tar.gz --exclude=./.local --exclude=node_modules --exclude=.next --exclude=.venv --exclude=target -C /workspace/project .",
+                    timeout=900
+                )
+                # tar exits 1 when a file changed while being read; the archive is still usable.
+                if packed.exit_code not in (0, 1):
+                    raise RuntimeError(f"tar exit {packed.exit_code}: {(packed.stderr or packed.stdout or '')[-500:]}")
+                downloaded = workspace.file_download("/workspace/result.tar.gz", str(result_archive))
+                if not downloaded.success:
+                    raise RuntimeError("download failed")
+            except Exception as exc:
+                say("Could not collect the changed files. Keeping the written report.")
+                return ((answer or "OpenHands finished without a written answer.") +
+                        f"\n\nNo patch was saved because the changed files could not be collected ({exc}).")
             result_dir = tmp / "result"
             result_dir.mkdir()
             with tarfile.open(result_archive, "r:gz") as tar:
@@ -290,7 +298,8 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                         fromfile="a/" + name, tofile="b/" + name))
             patch = "".join(changes)
             if len(patch) > MAX_PATCH:
-                raise RuntimeError("OpenHands generated a patch larger than the 80 KB review limit.")
+                return ((answer or "OpenHands finished without a written answer.") +
+                        "\n\nNo patch was saved because it is larger than the 80 KB review limit.")
             if not patch:
                 return answer or "OpenHands finished without a written answer."
             run_dir = ROOT / "runs" / ("openhands-" + time.strftime("%Y%m%d-%H%M%S"))
