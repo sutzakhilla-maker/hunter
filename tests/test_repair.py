@@ -40,6 +40,17 @@ class RepairTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             repair.apply(self.repo, self.patch(diff("engine/guard.py", "x = 1\n", "x = 2\n")))
 
+    def test_key_handling_change_is_refused(self):
+        for line in ('url = "https://api.deepseek.com"\n', 'k = os.environ["X"]\n', "++ base_url = x\n"):
+            with self.subTest(line=line):
+                subprocess.run(["git", "reset", "-q", "--hard"], cwd=self.repo, check=True)
+                with self.assertRaisesRegex(RuntimeError, "keys are read or sent"):
+                    repair.apply(self.repo, self.patch(diff("engine/progress.py", "x = 1\n", "x = 1\n" + line)))
+
+    def test_token_limits_are_not_secrets(self):
+        text = diff("engine/progress.py", "x = 1\n", "max_tokens = 3500\n")
+        self.assertEqual(repair.apply(self.repo, self.patch(text)), ["engine/progress.py"])
+
     def test_most_of_hunter_can_be_repaired(self):
         for path in ("web/app/page.tsx", "web/app/api/chat/route.ts", "web/lib/memory.ts",
                      "engine/hunt.py", "README.md", "hunter/METHOD.md", "tests/test_new.py"):
