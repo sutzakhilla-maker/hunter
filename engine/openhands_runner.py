@@ -27,7 +27,7 @@ from narrate import describe
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = os.getenv("OPENHANDS_SERVER_IMAGE", "ghcr.io/openhands/agent-server:latest-python")
-MODEL = os.getenv("OPENHANDS_MODEL", "deepseek/deepseek-v4-pro")
+MODEL = os.getenv("OPENHANDS_MODEL", "deepseek/deepseek-v4.1-flash" if os.getenv("INFERAFT_API_KEY") else "deepseek/deepseek-v4-pro")
 EXCLUDES = shutil.ignore_patterns(
     ".git", ".env*", "*.pem", "*.key", "*keypair*.json", ".npmrc",
     ".pypirc", ".netrc", "credentials*", "id_rsa*", "id_ed25519*",
@@ -89,8 +89,9 @@ def _file_map(root: Path):
 
 
 def run_openhands(target: Path, instruction: str, progress=None, job_id: str | None = None) -> str:
-    if not os.getenv("DEEPSEEK_API_KEY"):
-        raise RuntimeError("DEEPSEEK_API_KEY is required for OpenHands.")
+    api_key = os.getenv("INFERAFT_API_KEY") or os.getenv("DEEPSEEK_API_KEY")
+    if not api_key:
+        raise RuntimeError("Configure INFERAFT_API_KEY or DEEPSEEK_API_KEY for OpenHands.")
     if not instruction or len(instruction) > 4000:
         raise ValueError("OpenHands task must be between 1 and 4000 characters.")
     target = target.resolve()
@@ -116,8 +117,8 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
         llm = LLM(
             usage_id="hunter-openhands",
             model=MODEL,
-            base_url=os.getenv("OPENHANDS_BASE_URL", "https://api.deepseek.com"),
-            api_key=SecretStr(os.environ["DEEPSEEK_API_KEY"]),
+            base_url=os.getenv("OPENHANDS_BASE_URL", os.getenv("HUNTER_LLM_BASE_URL", "https://inferaft.com/v1" if os.getenv("INFERAFT_API_KEY") else "https://api.deepseek.com")),
+            api_key=SecretStr(api_key),
         )
         agent = get_default_agent(llm=llm, cli_mode=True)
         with DockerWorkspace(
