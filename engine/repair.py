@@ -4,21 +4,28 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import urllib.request
 from pathlib import Path
 
-# Only these may be changed by Hunter itself. Everything else needs a person to write it.
-ALLOWED = re.compile(r"(engine/[\w-]+\.py|tests/test_[\w-]+\.py|hunter/[\w-]+\.md)")
-PROTECTED = {
-    "engine/guard.py", "engine/worker.py", "engine/repair.py", "engine/hunt.py",
-    "engine/openhands_runner.py", "hunter/SAFETY.md", "hunter/SKEPTIC.md",
-    "tests/test_worker_approval.py", "tests/test_repair.py",
-}
+# Hunter may change anything except this security core. A person still reviews every change.
+PROTECTED = re.compile(r"""(
+    \.github/.* | \.devcontainer/.* | supabase/.* | compose\.yaml
+  | engine/(guard|worker|repair|sandbox|openhands_runner|research)\.py
+  | hunter/(SAFETY|SKEPTIC)\.md
+  | tests/(test_worker_approval|test_repair)\.py
+  | web/(lib/auth\.ts|middleware\.ts|next\.config\.\w+|scripts/.*)
+  | web/app/api/(auth|codespace-access|devices)/.*
+  | (.*/)?(\.[^/]*|package(-lock)?\.json|vercel\.json|[^/]*\.lock|Dockerfile[^/]*|requirements[^/]*\.txt)
+)""", re.X)
 
 
 def allowed(path):
-    return bool(ALLOWED.fullmatch(path)) and path not in PROTECTED
+    if PROTECTED.fullmatch(path):
+        return False
+    # A new engine file named like a standard module would replace it for the protected code.
+    return not (path.startswith("engine/") and Path(path).stem in sys.stdlib_module_names)
 
 
 def git(cwd, *args, env=None):

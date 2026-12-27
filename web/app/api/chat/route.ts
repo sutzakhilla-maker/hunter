@@ -3,6 +3,7 @@ import { inspectWebsite, readDocumentationExports, researchWeb } from "../../../
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
 import { askProvider, requestedProvider } from "../../../lib/models";
+import { learn } from "../../../lib/learn";
 import { wakeCodespace } from "../../../lib/codespace";
 import { extractAndSaveMemories, linkJob, loadRecentWorkContext, saveExchange, searchMemories } from "../../../lib/memory";
 import { runAgentToolLoop } from "../../../lib/agent-tools";
@@ -114,6 +115,13 @@ async function handle(req: NextRequest, emit: Emit) {
     if (provider) {
       emit("Asking the other model...");
       const reply = await askProvider(provider, SYSTEM, messages);
+      let savedConversationId = conversationId;
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId });
+    }
+    const study = lastUser.match(/^\s*learn\s*:\s*([\s\S]{3,200})$/i);
+    if (study) {
+      const reply = await learn(study[1].trim(), emit);
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId });
