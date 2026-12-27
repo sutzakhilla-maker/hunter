@@ -443,12 +443,13 @@ export default function Home() {
       <section className="main">
         <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock profileTop" onClick={openProfileEditor} aria-label="Open chat profile">Profile</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
+          {recovering && recoveryRunId && <div className="recoveryControl"><button type="button" className="lock" onClick={() => setRecoveryPaused(value => !value)}>{recoveryPaused ? "Resume recovery" : "Pause recovery"}</button><span className="activityNote">Pauses automatic recovery checks and retries.</span></div>}
           {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
             <div className="orb"><HunterGhost /></div>
             <h2>What are we hunting?</h2>
             <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
-            {recovering && recoveryRunId && <div className="recoveryControl"><button type="button" className="lock" onClick={() => setRecoveryPaused(value => !value)}>{recoveryPaused ? "Resume recovery" : "Pause recovery"}</button><span className="activityNote">Pauses automatic recovery checks and retries.</span></div>}
+
             {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar" aria-label={profileName}>{profileImage ? <img src={profileImage} alt="" /> : profileName.slice(0, 2).toUpperCase()}</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? profileName.toUpperCase() : "HUNTER · DEEPSEEK"}</div><p className="messageText">{renderMessage(m.content)}</p></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
             {messages.length === 0 && <JobActivity jobs={jobs} stale={stale} />}
             {busy && <Thinking text={activity} />}
