@@ -25,6 +25,7 @@ export async function readReply(res: Response, onActivity: (text: string) => voi
       if (!line) continue;
       const event = JSON.parse(line);
       if (event.type === "activity") onActivity(event.text);
+      else if (event.type === "ping") continue;
       else if (event.type === "done") return event.data;
       else throw new Error(event.error || "Request failed");
     }
