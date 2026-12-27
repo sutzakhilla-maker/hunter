@@ -76,6 +76,7 @@ export default function Home() {
   const endRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const lastJob = jobs[jobs.length - 1];
+  const controllableJob = [...jobs].reverse().find(job => job.status === "running" || job.status === "paused");
   // Each job sits under the reply that queued it.
   const jobSlots = jobs.map(job => {
     const i = messages.findIndex(m => m.role === "assistant" && (m.at ?? 0) >= Date.parse(job.createdAt));
@@ -341,11 +342,11 @@ export default function Home() {
     try { await auth("logout"); } finally { setUnlocked(false); setStage("password"); setMessages([]); }
   }
   async function toggleLatestJob() {
-    if (!lastJob || !["running", "paused"].includes(lastJob.status)) return;
+    if (!controllableJob) return;
     setJobControlBusy(true); setError("");
     try {
-      const action = lastJob.status === "paused" ? "resume" : "pause";
-      const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: lastJob.id, action }) });
+      const action = controllableJob.status === "paused" ? "resume" : "pause";
+      const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: controllableJob.id, action }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not update the running task.");
       window.dispatchEvent(new CustomEvent("hunter-job-refresh"));
@@ -490,7 +491,7 @@ export default function Home() {
           {error && <div className="error">{error}</div>}
           <form className="composer" onSubmit={send}>
             <textarea ref={composerRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter…" rows={1}/>
-            <div className="composeFoot"><span>Defensive research · Authorized testing only</span><div className="composeActions">{lastJob && ["running", "paused"].includes(lastJob.status) && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label={lastJob.status === "paused" ? "Continue task" : "Pause task"}>{jobControlBusy ? "…" : lastJob.status === "paused" ? "▷ Continue" : "Ⅱ Pause"}</button>}<button className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "…" : "↑"}</button></div></div>
+            <div className="composeFoot"><span>Defensive research · Authorized testing only</span><div className="composeActions">{controllableJob && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label={controllableJob.status === "paused" ? "Continue task" : "Pause task"}>{jobControlBusy ? "…" : controllableJob.status === "paused" ? "▷ Continue" : "Ⅱ Pause"}</button>}<button className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "…" : "↑"}</button></div></div>
           </form>
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
