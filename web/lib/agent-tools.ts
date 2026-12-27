@@ -248,18 +248,20 @@ export async function runAgentToolLoop(
   signal?: AbortSignal
 ): Promise<string> {
   const within = (ms: number) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured.");
+  const apiKey = process.env.INFERAFT_API_KEY || process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) throw new Error("Configure INFERAFT_API_KEY or DEEPSEEK_API_KEY.");
+  const baseUrl = (process.env.HUNTER_LLM_BASE_URL || (process.env.INFERAFT_API_KEY ? "https://inferaft.com/v1" : "https://api.deepseek.com")).replace(/\\/$/, "");
+  const model = process.env.HUNTER_CHAT_MODEL || (process.env.INFERAFT_API_KEY ? "deepseek-v4.1-flash" : "deepseek-v4-pro");
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
   let calls = 0;
 
   for (let round = 0; round < maxRounds; round++) {
     emit(round === 0 ? "Hunter is deciding which available tools are needed..." : "Hunter is evaluating tool results and deciding the next action...");
-    const response = await fetch("https://api.deepseek.com/chat/completions", {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro",
+        model,
         messages: history,
         tools: definitions,
         tool_choice: "auto",
@@ -270,7 +272,7 @@ export async function runAgentToolLoop(
       signal: within(90000)
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || "DeepSeek tool-selection request failed.");
+    if (!response.ok) throw new Error(data.error?.message || "LLM tool-selection request failed.");
     const message = data.choices?.[0]?.message;
     if (!message) throw new Error("DeepSeek returned no assistant message.");
 
@@ -305,7 +307,7 @@ export async function runAgentToolLoop(
     signal: within(90000)
   });
   const data = await final.json();
-  if (!final.ok) throw new Error(data.error?.message || "DeepSeek final response failed.");
+  if (!final.ok) throw new Error(data.error?.message || "LLM final response failed.");
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== "string") throw new Error("Hunter returned an empty final response.");
   return content;
