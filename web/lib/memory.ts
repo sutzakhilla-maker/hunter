@@ -61,7 +61,7 @@ export async function linkJob(jobId: string, conversationId: string | null) {
   await memoryDb("hunter_jobs", "PATCH", `?id=eq.${encodeURIComponent(jobId)}`, { conversation_id: conversationId });
 }
 
-export async function extractAndSaveMemories(conversationId: string, userText: string, assistantText: string) {
+export async function extractAndSaveMemories(conversationId: string | null, userText: string, assistantText = "") {
   const settings = await memoryEnabled();
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!settings.enabled || !settings.auto_save || !apiKey) return;
