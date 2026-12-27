@@ -46,7 +46,13 @@ export async function DELETE(req: NextRequest) {
   try {
     const id = req.nextUrl.searchParams.get("id");
     if (id) await memoryDb("hunter_memories", "DELETE", `?id=eq.${encodeURIComponent(id)}`);
-    else await memoryDb("hunter_memories", "DELETE", "?id=not.is.null");
+    else {
+      // "Delete all" also clears everything Hunter could recall it from. Unfinished jobs stay.
+      await memoryDb("hunter_memories", "DELETE", "?id=not.is.null");
+      await memoryDb("hunter_chat_runs", "DELETE", "?run_id=not.is.null");
+      await memoryDb("hunter_jobs", "DELETE", "?status=in.(done,failed,rejected)");
+      await memoryDb("hunter_conversations", "DELETE", "?id=not.is.null");
+    }
     return NextResponse.json({ deleted: true });
   } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Could not delete memories." }, { status: 503 }); }
 }

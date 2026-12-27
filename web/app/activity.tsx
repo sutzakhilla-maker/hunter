@@ -130,8 +130,8 @@ function JobControls({ id, status }: { id: string; status: string }) {
 }
 
 /** Shown while a chat reply is being written. */
-export function Thinking({ text }: { text: string }) {
-  const [since] = useState(() => Date.now());
+export function Thinking({ text, startedAt }: { text: string; startedAt?: number }) {
+  const [since] = useState(() => startedAt || Date.now());
   const [steps, setSteps] = useState<string[]>([]);
   useEffect(() => {
     if (text) setSteps(old => old[old.length - 1] === text ? old : [...old, text]);

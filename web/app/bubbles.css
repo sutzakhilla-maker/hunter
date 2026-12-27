@@ -55,3 +55,21 @@
   border-color:rgba(210,220,240,.24);
 }
 .messages article .bubble::after{background:inherit}
+
+/* Tails start level with the top of each bubble, on the avatar side, with a straight top edge. */
+.messages article .bubble{border-top-left-radius:0;background:#262c36}
+.messages article.user .bubble{border-top-left-radius:18px;border-top-right-radius:0;background:#363e4b}
+.messages article .bubble::after{top:-1px;bottom:auto;left:-10px;right:auto;width:10px;height:12px;transform:none;background:inherit;border-top:1px solid rgba(190,205,225,.3);clip-path:polygon(0 0,100% 0,100% 100%)}
+.messages article.user .bubble::after{top:-1px;left:auto;right:-10px;transform:none;clip-path:polygon(0 0,100% 0,0 100%)}
+
+/* Long chat titles are cut with an ellipsis; the history drawer never scrolls sideways. */
+.sidebar,.sidebar.sidebarOpen,.conversationList{overflow-x:hidden}
+.sidebar .conversationList,.sidebar .conversationItem{min-width:0;width:100%}
+.conversationItem{flex-shrink:0}
+
+/* Pause appears beside the pill only while Hunter is replying or running a task. */
+.composerRow{display:flex;align-items:flex-end;gap:10px}
+.composerRow .composer{flex:1;min-width:0;margin:0}
+.pauseRound{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:54px;height:54px;padding:0;border-radius:50%;border:1px solid rgba(210,222,240,.22);background:linear-gradient(145deg,rgba(66,75,90,.62),rgba(29,35,45,.78));box-shadow:0 12px 34px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.13);-webkit-backdrop-filter:blur(22px) saturate(165%);backdrop-filter:blur(22px) saturate(165%);color:#f3f5fa;cursor:pointer}
+.pauseRound span{width:12px;height:14px;border-left:4px solid currentColor;border-right:4px solid currentColor}
+.pauseRound:disabled{opacity:.5;cursor:wait}

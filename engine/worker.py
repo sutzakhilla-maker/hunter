@@ -210,14 +210,14 @@ def train(job, topic, on_progress=None):
 
     task = (f"Practise this coding skill: {topic}. Invent your own small but challenging exercise, write tests "
             "first, solve it, run the tests, and improve from what they show. Finish with up to 3 lines that "
-            "each start 'TAKEAWAY: ' and state something you verified by running code.")
+            "each start 'TAKEAWAY: ' and state in at most 5 words something you verified by running code.")
     code, output, timed_out = stream([sys.executable, "engine/openhands_task.py", str(target), task, str(job["id"])],
                                      on_step, 3600, None, pause_process=False)
     if timed_out or code:
         return "failed", with_activity("Training did not finish.\n" + output[-3000:], steps)
     takeaways = list(dict.fromkeys(re.findall(r"^TAKEAWAY: (.{10,500})$", output, re.M)))[-3:]
     for text in takeaways:
-        api("hunter_memories", "POST", body={"content": f"LEARNED: {text} (from practice: {topic})"[:1200],
+        api("hunter_memories", "POST", body={"content": f"LEARNED: {' '.join(text.split()[:5])}",
                                              "category": "context", "importance": 3})
     return "done", with_activity(f"Saved {len(takeaways)} takeaway(s).\n" + output[-15000:], steps)
 

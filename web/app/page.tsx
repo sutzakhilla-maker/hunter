@@ -13,6 +13,17 @@ type Message = { role: "user" | "assistant"; content: string; at?: number };
 type AuthStage = "password" | "setup" | "totp" | "recovery";
 type ApprovalRequest = { id: string; target: string; instruction: string };
 type Conversation = { id: string; title: string; created_at: string; updated_at: string };
+// One reply in progress. Each conversation has its own, so one never blocks another.
+type Run = { runId: string | null; text: string; activity: string; since: number };
+const PENDING = "hunter-pending-chat-runs";
+function pendingRuns(): Record<string, { runId: string; text: string }> {
+  try { return JSON.parse(localStorage.getItem(PENDING) || "{}"); } catch { return {}; }
+}
+function keepPending(chat: string, run: { runId: string; text: string } | null) {
+  const all = pendingRuns();
+  if (run) all[chat] = run; else delete all[chat];
+  localStorage.setItem(PENDING, JSON.stringify(all));
+}
 type Memory = { id: string; content: string; category: string; importance: number; active: boolean };
 
 function renderMessage(content: string) {
@@ -65,15 +76,14 @@ export default function Home() {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [memorySettings, setMemorySettings] = useState({ enabled: true, auto_save: true });
   const [memoryBusy, setMemoryBusy] = useState(false);
-  const [activity, setActivity] = useState("");
-  const [recoveryRunId, setRecoveryRunId] = useState<string | null>(null);
-  const [recovering, setRecovering] = useState(false);
-  const [recoveryPaused, setRecoveryPaused] = useState(false);
-  const recoveryPausedRef = useRef(false);
-  recoveryPausedRef.current = recoveryPaused;
+  const [runs, setRuns] = useState<Record<string, Run>>({});
+  const controllers = useRef(new Map<string, AbortController>());
+  const creatingChat = useRef(false);
   const { jobs, track, stale } = useJobs(unlocked, conversationId);
   const openChat = useRef<string | null>(null);
   openChat.current = conversationId;
+  const current = conversationId ? runs[conversationId] : undefined;
+  const replying = !!current?.runId;
   const endRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const lastJob = jobs[jobs.length - 1];
@@ -101,7 +111,7 @@ export default function Home() {
 
   useEffect(() => {
     if (messages.length) endRef.current?.scrollIntoView({ block: "nearest" });
-  }, [messages.length, activity, lastJob?.status, lastJob?.steps.length]);
+  }, [messages.length, current?.activity, lastJob?.status, lastJob?.steps.length]);
 
   useEffect(() => {
     const field = composerRef.current;
@@ -126,58 +136,81 @@ export default function Home() {
     refreshConversations();
     fetch("/api/codespace-access", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.mode === "always" || d.mode === "denied") setAccessMode(d.mode); }).catch(() => {});
     let cancelled = false;
-    const recover = async () => {
-      const runId = localStorage.getItem("hunter-pending-chat-run");
-      if (!runId) return;
-      setRecoveryRunId(runId); setRecovering(true); setRecoveryPaused(false);
-      setBusy(true); setActivity("Recovering your previous chat...");
-      let retried = false;
-      try {
-        for (let attempt = 0; attempt < 100 && !cancelled; attempt++) {
-          while (recoveryPausedRef.current && !cancelled) await new Promise(resolve => setTimeout(resolve, 250));
-          const res = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
-          if (res?.ok) {
-            const saved = await res.json();
-            if (saved.status === "completed" && saved.conversation_id) {
-              const chat = await fetch("/api/conversations", {
-                method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id: saved.conversation_id })
-              });
-              const data = await chat.json();
-              if (chat.ok && !cancelled) {
-                setConversationId(saved.conversation_id);
-                setMessages((data.messages || []).map((m: any) => ({ role: m.role, content: m.content, at: Date.parse(m.created_at) })));
-                refreshConversations();
-                localStorage.removeItem("hunter-pending-chat-run");
-                setRecoveryRunId(null);
-                return;
-              }
-            }
-            const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
-            if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
-              while (recoveryPausedRef.current && !cancelled) await new Promise(resolve => setTimeout(resolve, 250));
-              if (cancelled) break;
-              retried = true;
-              setActivity("Resuming the saved request from its checkpoint...");
-              const retry = await fetch("/api/chat", {
-                method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
-                body: JSON.stringify({ conversationId: saved.conversation_id || null, runId, messages: saved.messages_json || [{ role: "user", content: saved.user_message }] })
-              });
-              try { await readReply(retry, setActivity); } catch { /* Poll the persistent run record below. */ }
-            }
-          }
-          await new Promise(resolve => setTimeout(resolve, 2000));
-        }
-        if (!cancelled) setError("The previous request is saved in Hunter, but still needs recovery. Its prompt has not been discarded.");
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Could not recover the previous chat.");
-      } finally {
-        if (!cancelled) { setBusy(false); setActivity(""); setRecovering(false); }
-      }
-    };
-    recover();
+    localStorage.removeItem("hunter-pending-chat-run");
+    // Each unfinished chat is checked in the background; the app stays usable.
+    Object.entries(pendingRuns()).forEach(async ([chat, { runId, text }]) => {
+      const request = new AbortController();
+      controllers.current.set(chat, request);
+      startRun(chat, { runId, text, activity: "Checking your last message...", since: Date.now() });
+      const alive = () => !cancelled && controllers.current.get(chat) === request;
+      const outcome = await followRun(runId, () => !alive());
+      if (!alive()) return;
+      endRun(chat);
+      if (openChat.current === chat) await openConversation(chat);
+      refreshConversations();
+      if (outcome.state !== "completed") setError(`"${text.slice(0, 40)}" did not finish. Nothing was sent again. Say continue, or send it again.`);
+    });
     return () => { cancelled = true; };
   }, [unlocked]);
+
+  function startRun(chat: string, run: Run) {
+    setRuns(old => ({ ...old, [chat]: run }));
+  }
+  function setRunActivity(chat: string, activity: string) {
+    setRuns(old => old[chat] ? { ...old, [chat]: { ...old[chat], activity } } : old);
+  }
+  function endRun(chat: string) {
+    controllers.current.delete(chat);
+    keepPending(chat, null);
+    setRuns(old => { const next = { ...old }; delete next[chat]; return next; });
+  }
+  function dropRun(chat: string) {
+    controllers.current.get(chat)?.abort();
+    endRun(chat);
+  }
+
+  /** Reads a saved run until it ends. Bounded, and never re-sends the request. */
+  async function followRun(runId: string, stop: () => boolean): Promise<{ state: "completed" | "ended" | "missing"; saved?: any }> {
+    let saved: any, failures = 0, wait = 2000;
+    const deadline = Date.now() + 150000;
+    while (!stop() && Date.now() < deadline) {
+      const res = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
+      if (res?.ok) {
+        saved = await res.json(); failures = 0;
+        if (saved.status === "completed") return { state: "completed", saved };
+        const stale = Date.now() - Date.parse(saved.updated_at || "") > 90000;
+        if (saved.status !== "running" || stale) return { state: "ended", saved };
+      } else if (res?.status === 404 || ++failures >= 3) break;
+      await new Promise(resolve => setTimeout(resolve, wait));
+      wait = Math.min(wait * 1.5, 10000);
+    }
+    return { state: saved ? "ended" : "missing", saved };
+  }
+
+  /** Pauses what this conversation is doing: the reply being written and any running task. */
+  async function pauseWork() {
+    setJobControlBusy(true); setError("");
+    const chat = conversationId;
+    const runId = current?.runId;
+    try {
+      if (chat && runId) {
+        // Stop on screen first, so it stays stopped even if the server cannot be reached.
+        dropRun(chat);
+        let data: any = {};
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const res = await fetch("/api/chat-runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: runId, action: "pause" }) });
+          data = await res.json();
+          if (res.ok) break;
+          if (res.status !== 404 || attempt === 3) throw new Error(data.error || "Could not pause.");
+          await new Promise(resolve => setTimeout(resolve, 800));
+        }
+        if (openChat.current === chat) await openConversation(chat);
+        refreshConversations();
+      }
+      if (controllableJob) await toggleLatestJob();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not pause."); }
+    finally { setJobControlBusy(false); }
+  }
 
   function openProfileEditor() {
     setProfileDraftName(profileName);
@@ -251,7 +284,11 @@ export default function Home() {
       const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not open conversation.");
-      closeDrawerOnPhone(); setConversationId(id); setMessages((data.messages || []).map((m: Message & { created_at: string }) => ({ role: m.role, content: m.content, at: Date.parse(m.created_at) })));
+      closeDrawerOnPhone(); setConversationId(id); openChat.current = id;
+      const saved: Message[] = (data.messages || []).map((m: Message & { created_at: string }) => ({ role: m.role, content: m.content, at: Date.parse(m.created_at) }));
+      // A message still being answered is not saved yet, so show it from the pending list.
+      const waiting = pendingRuns()[id];
+      setMessages(waiting ? [...saved, { role: "user", content: waiting.text }] : saved);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not open conversation."); }
   }
   async function openMemoryManager() {
@@ -279,11 +316,17 @@ export default function Home() {
     const res = await fetch("/api/memories" + (id ? "?id=" + encodeURIComponent(id) : ""), { method: "DELETE" });
     const data = await res.json(); if (!res.ok) throw new Error(data.error || "Could not delete memory.");
     setMemories(old => id ? old.filter(m => m.id !== id) : []);
+    if (!id) {
+      [...controllers.current.keys()].forEach(dropRun);
+      setRuns({}); localStorage.removeItem(PENDING);
+      setConversations([]); setMessages([]); setConversationId(null); setError("");
+    }
   }
   async function deleteConversation(id: string) {
     if (!window.confirm("Delete this conversation and its messages?")) return;
     const res = await fetch("/api/conversations?id=" + encodeURIComponent(id), { method: "DELETE" });
     const data = await res.json(); if (!res.ok) { setError(data.error || "Could not delete conversation."); return; }
+    dropRun(id);
     if (conversationId === id) { setConversationId(null); setMessages([]); }
     await refreshConversations();
   }
@@ -346,7 +389,6 @@ export default function Home() {
   }
   async function toggleLatestJob() {
     if (!controllableJob) return;
-    setJobControlBusy(true); setError("");
     try {
       const action = controllableJob.status === "paused" ? "resume" : "pause";
       const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: controllableJob.id, action }) });
@@ -354,76 +396,76 @@ export default function Home() {
       if (!res.ok) throw new Error(data.error || "Could not update the running task.");
       window.dispatchEvent(new CustomEvent("hunter-job-refresh"));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not update the running task."); }
-    finally { setJobControlBusy(false); }
   }
 
   async function send(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || current || creatingChat.current) return;
+    setError("");
+    let chat = conversationId;
+    if (!chat) {
+      // Give a new chat its id first, so its work stays with it if you move away.
+      creatingChat.current = true;
+      try {
+        const res = await fetch("/api/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: text.slice(0, 72) }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not create conversation.");
+        chat = data.conversation.id as string;
+        setConversationId(chat); openChat.current = chat;
+      } catch (err) { setError(err instanceof Error ? err.message : "Could not create conversation."); return; }
+      finally { creatingChat.current = false; }
+    }
+    const id: string = chat!;
     const next = [...messages, { role: "user" as const, content: text }];
-    const startedIn = conversationId;
     const isCommand = text.startsWith("/");
     const runId = isCommand ? null : crypto.randomUUID();
     const requestBody = isCommand
-      ? { text, conversationId }
-      : { conversationId, runId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) };
-    if (runId) { localStorage.setItem("hunter-pending-chat-run", runId); setRecoveryRunId(runId); setRecoveryPaused(false); }
-    setMessages(next); setDraft(""); setBusy(true); setError("");
+      ? { text, conversationId: id }
+      : { conversationId: id, runId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) };
+    const request = new AbortController();
+    controllers.current.set(id, request);
+    if (runId) keepPending(id, { runId, text });
+    startRun(id, { runId, text, activity: isCommand ? "Running the command..." : "Sending...", since: Date.now() });
+    // False once this chat was paused or deleted.
+    const alive = () => controllers.current.get(id) === request;
+    const shown = () => openChat.current === id;
+    const activity = (value: string) => setRunActivity(id, value);
+    setMessages(next); setDraft("");
     try {
-      setActivity(isCommand ? "Running the command..." : "Sending...");
       let data: any;
       try {
         const res = await fetch(isCommand ? "/api/command" : "/api/chat", {
           method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
-          body: JSON.stringify(requestBody)
+          body: JSON.stringify(requestBody), signal: request.signal
         });
-        data = await readReply(res, setActivity);
+        data = await readReply(res, activity);
       } catch (initialError) {
-        if (!runId) throw initialError;
-        setRecovering(true); setActivity("Connection interrupted. Recovering the saved request...");
-        let retried = false;
-        for (let attempt = 0; attempt < 100; attempt++) {
-          while (recoveryPausedRef.current) await new Promise(resolve => setTimeout(resolve, 250));
-          const statusRes = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
-          if (statusRes?.ok) {
-            const saved = await statusRes.json();
-            if (saved.status === "completed" && typeof saved.assistant_reply === "string") {
-              data = { reply: saved.assistant_reply, conversationId: saved.conversation_id };
-              break;
-            }
-            const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
-            if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
-              while (recoveryPausedRef.current) await new Promise(resolve => setTimeout(resolve, 250));
-              retried = true;
-              setActivity("Resuming from the last saved checkpoint...");
-              try {
-                const retry = await fetch("/api/chat", {
-                  method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
-                  body: JSON.stringify({ conversationId: saved.conversation_id || startedIn, runId, messages: saved.messages_json || requestBody.messages })
-                });
-                data = await readReply(retry, setActivity);
-                break;
-              } catch { /* Check the durable run record again; the worker may still be finishing. */ }
-            }
-          }
-          await new Promise(resolve => setTimeout(resolve, 2000));
+        if (!runId || !alive()) throw initialError;
+        activity("Connection interrupted. Checking the saved request...");
+        const outcome = await followRun(runId, () => !alive());
+        if (!alive()) return;
+        if (outcome.state !== "completed" || typeof outcome.saved?.assistant_reply !== "string") {
+          if (outcome.state === "missing") { if (shown()) setDraft(text); throw initialError; }
+          throw new Error("That message did not finish. Say continue, or send it again.");
         }
-        if (!data) throw new Error("Hunter saved this request, but it has not finished yet. Reopen this chat to recover it.");
+        data = { reply: outcome.saved.assistant_reply, conversationId: outcome.saved.conversation_id };
       }
-      if (runId) { localStorage.removeItem("hunter-pending-chat-run"); setRecoveryRunId(null); }
-      // If you moved to another chat while waiting, leave that chat alone.
-      if (openChat.current !== startedIn) { refreshConversations(); return; }
-      setMessages([...next, { role: "assistant", content: data.reply, at: Date.now() }]);
-      if (typeof data.conversationId === "string") setConversationId(data.conversationId);
-      if (!isCommand) refreshConversations();
-      if (typeof data.job?.id === "string") track(data.job.id);
+      if (!alive()) return;
       if (data.approvalRequest && typeof data.approvalRequest.id === "string") setApproval(data.approvalRequest as ApprovalRequest);
+      refreshConversations();
+      // If you moved to another chat while waiting, leave that chat alone.
+      if (!shown()) return;
+      setMessages([...next, { role: "assistant", content: data.reply, at: Date.now() }]);
+      if (typeof data.job?.id === "string") track(data.job.id);
     } catch (err) {
-      if (openChat.current !== startedIn) return;
-      setError(err instanceof Error ? err.message : "Something went wrong");
-      setMessages(next);
-    } finally { setBusy(false); setActivity(""); setRecovering(false); }
+      if (!alive()) return;
+      const reason = err instanceof Error ? err.message : "Something went wrong";
+      if (shown()) { setError(reason); setMessages(next); }
+      else setError(`"${text.slice(0, 40)}": ${reason}`);
+    } finally {
+      if (alive()) endRun(id);
+    }
   }
 
   if (!unlocked) return (
@@ -469,7 +511,7 @@ export default function Home() {
         <div className="sideLabel">WORKSPACE</div>
         <button className="memoryNav" onClick={() => openMemoryManager()} disabled={memoryBusy}>◈ <span>Memory Manager</span></button>
         <div className="sideLabel historyLabel">RECENT CONVERSATIONS</div>
-        <div className="conversationList">{conversations.map(item => <div className={"conversationItem" + (conversationId === item.id ? " selected" : "")} key={item.id}><button onClick={() => openConversation(item.id)} title={item.title}>{item.title}</button><button className="deleteConversation" onClick={() => deleteConversation(item.id)} aria-label="Delete conversation">×</button></div>)}</div>
+        <div className="conversationList">{conversations.map(item => <div className={"conversationItem" + (conversationId === item.id ? " selected" : "")} key={item.id}><button onClick={() => openConversation(item.id)} title={item.title}>{runs[item.id] && <span className="liveDots" aria-label="Working"><i/><i/><i/></span>} {item.title}</button><button className="deleteConversation" onClick={() => deleteConversation(item.id)} aria-label="Delete conversation">×</button></div>)}</div>
         <div className="sideBottom"><div className="online"><i/> Authenticated session</div><button className="lock" onClick={logout}>Lock workspace</button></div>
       </aside>
       {sidebarOpen && <button className="drawerScrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />}
@@ -485,19 +527,20 @@ export default function Home() {
 
             {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar" aria-label={profileName}>{profileImage ? <img src={profileImage} alt="" /> : profileName.slice(0, 2).toUpperCase()}</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? profileName.toUpperCase() : "HUNTER"}</div><p className="messageText">{renderMessage(m.content)}</p></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
             {messages.length === 0 && <JobActivity jobs={jobs} stale={stale} />}
-            {busy && <Thinking text={activity} />}
+            {current && <Thinking key={conversationId} text={current.activity} startedAt={current.since} />}
             <div ref={endRef} />
           </div>}
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
-          <form className={"composer" + (composerExpanded ? " expanded" : "")} onSubmit={send}>
+          <div className="composerRow"><form className={"composer" + (composerExpanded ? " expanded" : "")} onSubmit={send}>
             <textarea ref={composerRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter…" rows={1}/>
-            <div className="composeActions">{controllableJob && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label="Pause session">{jobControlBusy ? "…" : "Ⅱ Pause session"}</button>}<button type="submit" className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "Sending…" : "Send ↑"}</button></div>
+            <div className="composeActions">{!replying && <button type="submit" className="sendButton" disabled={!!current || !draft.trim()} aria-label="Send message">{current ? "Sending…" : "Send ↑"}</button>}</div>
           </form>
+          {(replying || controllableJob) && <button type="button" className="pauseRound" onClick={pauseWork} disabled={jobControlBusy} aria-label="Pause">{jobControlBusy ? "…" : <span aria-hidden="true" />}</button>}</div>
         </div>
       </section>
-      {showMemories && !memoryCollapsed && <div className="approvalBackdrop memoryBackdrop" role="presentation" onClick={() => setMemoryCollapsed(true)}><section className="approvalDialog memoryDialog" role="dialog" aria-modal="false" aria-labelledby="memoryTitle" onClick={e => e.stopPropagation()}><div className="memoryHeading"><div><p className="eyebrow">PERSONAL CONTEXT</p><h2 id="memoryTitle">Memory Manager</h2></div><div className="memoryHeadingActions"><button className="memoryCollapseButton" type="button" onClick={() => openMemoryManager()} disabled={memoryBusy}>{memoryBusy ? "Refreshing…" : "Refresh"}</button><button className="memoryCollapseButton" type="button" onClick={() => setMemoryCollapsed(true)}>Minimize −</button></div></div><p className="muted">Hunter uses relevant saved context to make future conversations more consistent. Review or remove anything here.</p><label className="memoryToggle"><input type="checkbox" checked={memorySettings.enabled} onChange={e => changeMemorySettings({ enabled: e.target.checked }).catch(err => setError(err.message))}/> Enable memory retrieval</label><label className="memoryToggle"><input type="checkbox" checked={memorySettings.auto_save} onChange={e => changeMemorySettings({ auto_save: e.target.checked }).catch(err => setError(err.message))}/> Automatically save useful context</label><div className="memoryList">{memories.length === 0 ? <p className="muted">No saved memories yet.</p> : memories.map(m => <div className="memoryCard" key={m.id}><div className="memoryMeta"><span>{m.category.toUpperCase()}</span><label><input type="checkbox" checked={m.active} onChange={e => updateMemory(m.id, { active: e.target.checked }).catch(err => setError(err.message))}/> Active</label></div><textarea data-memory-id={m.id} defaultValue={m.content} key={m.id + m.content} maxLength={1200} onBlur={e => { if (e.target.value.trim() !== m.content) updateMemory(m.id, { content: e.target.value }).catch(err => setError(err.message)); }}/><div className="memoryCardActions"><button className="saveMemory" onClick={() => { const field = document.querySelector<HTMLTextAreaElement>(`[data-memory-id="${m.id}"]`); if (field) updateMemory(m.id, { content: field.value }).catch(err => setError(err.message)); }}>Save</button><button className="deleteMemory" onClick={() => deleteMemory(m.id).catch(err => setError(err.message))}>Delete memory</button></div></div>)}</div><div className="memoryFooter"><button className="decline" onClick={() => { if (window.confirm("Delete every saved memory?")) deleteMemory().catch(err => setError(err.message)); }}>Delete all memories</button><button className="lock" onClick={() => setShowMemories(false)}>Close</button></div></section></div>}
+      {showMemories && !memoryCollapsed && <div className="approvalBackdrop memoryBackdrop" role="presentation" onClick={() => setMemoryCollapsed(true)}><section className="approvalDialog memoryDialog" role="dialog" aria-modal="false" aria-labelledby="memoryTitle" onClick={e => e.stopPropagation()}><div className="memoryHeading"><div><p className="eyebrow">PERSONAL CONTEXT</p><h2 id="memoryTitle">Memory Manager</h2></div><div className="memoryHeadingActions"><button className="memoryCollapseButton" type="button" onClick={() => openMemoryManager()} disabled={memoryBusy}>{memoryBusy ? "Refreshing…" : "Refresh"}</button><button className="memoryCollapseButton" type="button" onClick={() => setMemoryCollapsed(true)}>Minimize −</button></div></div><p className="muted">Hunter uses relevant saved context to make future conversations more consistent. Review or remove anything here.</p><label className="memoryToggle"><input type="checkbox" checked={memorySettings.enabled} onChange={e => changeMemorySettings({ enabled: e.target.checked }).catch(err => setError(err.message))}/> Enable memory retrieval</label><label className="memoryToggle"><input type="checkbox" checked={memorySettings.auto_save} onChange={e => changeMemorySettings({ auto_save: e.target.checked }).catch(err => setError(err.message))}/> Automatically save useful context</label>{error && <p className="error">{error}</p>}<div className="memoryList">{memories.length === 0 ? <p className="muted">No saved memories yet.</p> : memories.map(m => <div className="memoryCard" key={m.id}><div className="memoryMeta"><span>{m.category.toUpperCase()}</span><label><input type="checkbox" checked={m.active} onChange={e => updateMemory(m.id, { active: e.target.checked }).catch(err => setError(err.message))}/> Active</label></div><textarea data-memory-id={m.id} defaultValue={m.content} key={m.id + m.content} maxLength={1200} onBlur={e => { if (e.target.value.trim() !== m.content) updateMemory(m.id, { content: e.target.value }).catch(err => setError(err.message)); }}/><div className="memoryCardActions"><button className="saveMemory" onClick={() => { const field = document.querySelector<HTMLTextAreaElement>(`[data-memory-id="${m.id}"]`); if (field) updateMemory(m.id, { content: field.value }).catch(err => setError(err.message)); }}>Save</button><button className="deleteMemory" onClick={() => deleteMemory(m.id).catch(err => setError(err.message))}>Delete memory</button></div></div>)}</div><div className="memoryFooter"><button className="decline" onClick={() => { if (window.confirm("Delete all memories, ALL conversations and finished task history? This cannot be undone.")) deleteMemory().catch(err => setError(err.message)); }}>Delete all memories</button><button className="lock" onClick={() => setShowMemories(false)}>Close</button></div></section></div>}
       {showMemories && memoryCollapsed && <section className="memoryDock" aria-label="Collapsed Memory Manager"><span className="memoryDockIcon">◈</span><span>Memory Manager</span><button type="button" className="lock" onClick={() => setMemoryCollapsed(false)} aria-label="Expand memory manager">Expand ↑</button><button type="button" className="lock" onClick={() => setShowMemories(false)} aria-label="Close memory manager">×</button></section>}
       {showProfile && <div className="approvalBackdrop profileBackdrop" role="presentation" onClick={() => setShowProfile(false)}><section className="approvalDialog profileDialog" role="dialog" aria-modal="true" aria-labelledby="profileTitle" onClick={e => e.stopPropagation()}><p className="eyebrow">CHAT IDENTITY</p><h2 id="profileTitle">Your chat profile</h2><p className="muted">This name and photo appear only beside your messages in chats. They are stored in the private Hunter Supabase workspace and are not shown on public pages.</p><div className="profilePreview"><div className="avatar userAvatar">{profileDraftImage ? <img src={profileDraftImage} alt="" /> : (profileDraftName.trim() || "YOU").slice(0, 2).toUpperCase()}</div><span>{profileDraftName.trim() || "YOU"}</span></div><label className="profileField">Display name<input value={profileDraftName} maxLength={32} onChange={e => setProfileDraftName(e.target.value)} placeholder="Your name" /></label><label className="profileField">Upload profile photo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => chooseProfileImage(e.target.files?.[0])} /><small>JPG, PNG or WebP. Your photo is private to this workspace.</small></label><div className="profileActions"><button className="lock" type="button" onClick={() => { setProfileDraftImage(""); setProfileDraftFile(null); setProfileRemoveAvatar(true); }}>Remove photo</button><button className="lock" type="button" onClick={() => setShowProfile(false)}>Cancel</button><button type="button" onClick={saveChatProfile} disabled={profileSaving}>{profileSaving ? "Saving…" : "Save profile"}</button></div><div className="settingsSections"><h3>Workspace settings</h3><button className="settingsRow" type="button" onClick={() => { setShowProfile(false); openMemoryManager(); }}><strong>Memory Manager</strong><span>Review and control saved context</span></button><button className="settingsRow" type="button" onClick={() => { setShowProfile(false); loadDevices().catch(e => setError(e.message)); }}><strong>Trusted devices</strong><span>Review and revoke trusted sign-ins</span></button><div className="settingsRow accessSetting"><div><strong>Codespace access</strong><span>{accessMode === "always" ? "Always allowed" : "Ask each time"}</span></div>{accessMode === "always" ? <button className="decline" type="button" onClick={() => decideAccess("revoke")} disabled={accessBusy}>{accessBusy ? "Updating…" : "Revoke access"}</button> : <span className="settingStatus">Protected</span>}</div></div></section></div>}
       {showDevices && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true"><p className="eyebrow">ACCOUNT SECURITY</p><h2>Trusted devices</h2><p className="muted">These devices can sign in with your workspace password without a new authenticator code until their 30-day trust expires.</p>{deviceList.length === 0 ? <p className="muted">No trusted devices.</p> : deviceList.map(d => <div className="deviceRow" key={d.id}><div><b>{d.label}</b><small>Last used {new Date(d.last_used_at).toLocaleString()}</small></div><button className="decline" onClick={() => revokeDevice(d.id).catch(e => setError(e.message))}>Revoke</button></div>)}<button className="lock" onClick={() => setShowDevices(false)}>Close</button></section></div>}

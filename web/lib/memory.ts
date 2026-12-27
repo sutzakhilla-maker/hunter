@@ -24,6 +24,11 @@ export async function memoryEnabled() {
   return rows[0] || { enabled: true, auto_save: true };
 }
 
+/** Keeps a saved note to 5 words or fewer. */
+export function shortNote(text: string) {
+  return text.trim().split(/\s+/).slice(0, 5).join(" ").slice(0, 80).replace(/[,.;:]+$/, "");
+}
+
 export async function searchMemories(query: string) {
   const settings = await memoryEnabled();
   if (!settings.enabled || !query.trim()) return [];
@@ -37,6 +42,8 @@ export async function searchMemories(query: string) {
   return response.json() as Promise<Array<{ id: string; content: string; category: string; importance: number }>>;
 }
 
+export const PAUSED_REPLY = "Paused before I finished. Tell me to carry on whenever you like.";
+
 export async function saveExchange(conversationId: string | null, userText: string, assistantText: string) {
   let id = conversationId;
   if (id) {
@@ -47,9 +54,10 @@ export async function saveExchange(conversationId: string | null, userText: stri
     id = created[0]?.id || null;
   }
   if (!id) throw new Error("Could not create conversation.");
+  const now = Date.now();
   await memoryDb("hunter_messages", "POST", "", [
-    { conversation_id: id, role: "user", content: userText.slice(0, 20000) },
-    { conversation_id: id, role: "assistant", content: assistantText.slice(0, 20000) }
+    { conversation_id: id, role: "user", content: userText.slice(0, 20000), created_at: new Date(now).toISOString() },
+    { conversation_id: id, role: "assistant", content: assistantText.slice(0, 20000), created_at: new Date(now + 1).toISOString() }
   ]);
   await memoryDb("hunter_conversations", "PATCH", `?id=eq.${encodeURIComponent(id)}&title=eq.New%20conversation`, { title: userText.trim().slice(0, 72) || "New conversation", updated_at: new Date().toISOString() });
   await memoryDb("hunter_conversations", "PATCH", `?id=eq.${encodeURIComponent(id)}`, { updated_at: new Date().toISOString() });
@@ -73,7 +81,7 @@ export async function extractAndSaveMemories(conversationId: string | null, user
       temperature: 0,
       max_tokens: 500,
       messages: [
-        { role: "system", content: "Extract at most 3 concise, durable memory notes from the user's message. Write each as a short, standalone phrase or sentence (ideally 3-12 words, maximum 140 characters), not a paragraph, transcript, explanation, or conversation summary. Preserve the key action, project/entity name, and any essential qualifier. Example: if the user says 'Please audit CapyFi and prepare the findings', save 'Audit CapyFi' rather than a long paraphrase. Never use trailing ellipses or filler such as 'the user said'. Only include facts clearly stated by the user, not assistant assumptions. Do not save secrets, credentials, API keys, passwords, recovery codes, financial account details, health data, sensitive personal data, or one-time/temporary facts. Prefer project context, stable preferences, and explicit decisions. Return ONLY JSON: {\"memories\":[{\"content\":\"...\",\"category\":\"preference|project|decision|context\",\"importance\":1}]}. Return an empty array if nothing qualifies." },
+        { role: "system", content: "Extract at most 3 concise, durable memory notes from the user's message. Write each as a label of 1 to 5 words, never a sentence or explanation. Example: 'Please audit CapyFi and prepare the findings' becomes 'Audit CapyFi'. Only include facts clearly stated by the user, not assistant assumptions. Do not save secrets, credentials, API keys, passwords, recovery codes, financial account details, health data, sensitive personal data, or one-time/temporary facts. Prefer project context, stable preferences, and explicit decisions. Return ONLY JSON: {\"memories\":[{\"content\":\"...\",\"category\":\"preference|project|decision|context\",\"importance\":1}]}. Return an empty array if nothing qualifies." },
         { role: "user", content: `User: ${userText.slice(0, 4000)}\nAssistant: ${assistantText.slice(0, 1500)}` }
       ]
     }),
@@ -88,7 +96,8 @@ export async function extractAndSaveMemories(conversationId: string | null, user
     const candidates = Array.isArray(parsed.memories) ? parsed.memories.slice(0, 3) : [];
     for (const item of candidates) {
       if (typeof item?.content !== "string") continue;
-      const content = item.content.trim().replace(/\s+/g, " ").replace(/\.{2,}$/g, "").slice(0, 140);
+      let content = item.content.trim().replace(/\s+/g, " ").replace(/\.{2,}$/g, "");
+      content = shortNote(content);
       if (content.length < 3 || /(?:password|api[_ -]?key|secret|recovery code|private key|seed phrase|diagnos(?:is|ed)|medical condition|medication|mental health|sexual orientation|sex life|religion|ethnicity|race|political affiliation|home address|passport|national id)/i.test(content)) continue;
       const category = ["preference", "project", "decision", "context"].includes(item.category) ? item.category : "context";
       const importance = Math.max(1, Math.min(5, Number(item.importance) || 3));

@@ -183,11 +183,17 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                             raise RuntimeError("OpenHands session stopped by Hunter.")
                         if state == "paused" and not paused:
                             conversation.pause()
-                            workspace.pause()
+                            try:
+                                workspace.pause()
+                            except Exception as exc:  # some hosts cannot freeze containers
+                                print("Sandbox freeze failed; the agent stays paused:", exc, flush=True)
                             paused = True
                             say("Paused. The agent and its sandbox are frozen.")
                         elif state == "running" and paused:
-                            workspace.resume()
+                            try:
+                                workspace.resume()
+                            except Exception as exc:
+                                print("Sandbox resume failed:", exc, flush=True)
                             paused = False
                             say("Resumed. Continuing where I left off.")
                             run_thread.join(timeout=30)

@@ -244,8 +244,10 @@ export async function runAgentToolLoop(
   system: string,
   messages: Array<{ role: "user" | "assistant"; content: string }>,
   emit: Emit,
-  maxRounds = 4
+  maxRounds = 4,
+  signal?: AbortSignal
 ): Promise<string> {
+  const within = (ms: number) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured.");
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
@@ -265,7 +267,7 @@ export async function runAgentToolLoop(
         temperature: 0.2,
         max_tokens: 6000
       }),
-      signal: AbortSignal.timeout(90000)
+      signal: within(90000)
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message || "DeepSeek tool-selection request failed.");
@@ -279,6 +281,7 @@ export async function runAgentToolLoop(
 
     history.push({ role: "assistant", content: message.content || "", tool_calls: message.tool_calls });
     for (const call of message.tool_calls) {
+      signal?.throwIfAborted();
       calls++;
       if (calls > 6) {
         history.push({ role: "tool", tool_call_id: call.id, name: call.function?.name || "unknown", content: "Tool-call budget reached. Stop tool use and report what is known and unknown." });
@@ -299,7 +302,7 @@ export async function runAgentToolLoop(
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model: process.env.HUNTER_CHAT_MODEL || "deepseek-v4-pro", messages: history, temperature: 0.2, max_tokens: 6000 }),
-    signal: AbortSignal.timeout(90000)
+    signal: within(90000)
   });
   const data = await final.json();
   if (!final.ok) throw new Error(data.error?.message || "DeepSeek final response failed.");
