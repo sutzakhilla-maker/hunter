@@ -5,7 +5,7 @@ import { hasSession } from "../../../lib/auth";
 import { askProvider, requestedProvider } from "../../../lib/models";
 import { learn } from "../../../lib/learn";
 import { wakeCodespace } from "../../../lib/codespace";
-import { extractAndSaveMemories, linkJob, loadRecentWorkContext, saveExchange, searchMemories } from "../../../lib/memory";
+import { memoryDb, extractAndSaveMemories, linkJob, loadRecentWorkContext, saveExchange, searchMemories } from "../../../lib/memory";
 import { runAgentToolLoop } from "../../../lib/agent-tools";
 
 export const runtime = "nodejs";
@@ -125,6 +125,15 @@ async function handle(req: NextRequest, emit: Emit) {
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId });
+    }
+    const training = lastUser.match(/^\s*train\s*:\s*([\s\S]{3,200})$/i);
+    if (training) {
+      const instruction = `TRAIN OpenHands: ${training[1].trim()}`;
+      const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: "training", instruction, status: "awaiting_approval", access_grant_type: "none" });
+      const reply = "Choose Allow once and I'll practise it in a fresh, disposable workspace, then keep what I learn.";
+      let savedConversationId = conversationId;
+      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(rows[0].id, savedConversationId); } catch { /* History is optional here. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: rows[0].id, target: "training" }, approvalRequest: { id: rows[0].id, target: "training", instruction } });
     }
     const lesson = lastUser.match(/^\s*lesson\s*:\s*([\s\S]{3,1000})$/i);
     const repair = lastUser.match(/^\s*repair\s+yourself\s*:\s*([\s\S]+)$/i);

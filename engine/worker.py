@@ -109,6 +109,10 @@ def run_job(job, on_progress=None):
         if p.returncode:
             return "failed", (p.stdout + p.stderr)[-2000:]
         return "done", f"targets/{name} is ready. Now ask: Run a local audit on target {name} using OpenHands: what to check."
+    if instruction.startswith("TRAIN "):
+        if job.get("grant") != "once" or name != "training":
+            return "rejected", "Training needs a fresh Allow once approval."
+        return train(job, instruction.split(":", 1)[-1].strip(), on_progress)
     is_self = name == "hunter-self"
     target = ROOT if is_self else ROOT / "targets" / name
     if not is_self and not authorised(ROOT, target):
@@ -170,6 +174,35 @@ def run_job(job, on_progress=None):
     if code or not found:
         return "failed", with_activity(output[-3000:], steps)
     return "done", with_activity((ROOT / found.group(1)).read_text(), steps)
+
+def train(job, topic, on_progress=None):
+    """Practise in an empty, disposable workspace and keep what was learned."""
+    target = ROOT / "runs" / ("training-" + str(job["id"])[:8])
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "README.md").write_text("Practice workspace.\n")
+    steps = []
+
+    def on_step(message):
+        steps.append(message)
+        del steps[:-40]
+        if on_progress:
+            try:
+                on_progress(list(steps))
+            except (OSError, ValueError) as exc:
+                print("Progress update failed:", exc)
+
+    task = (f"Practise this coding skill: {topic}. Invent your own small but challenging exercise, write tests "
+            "first, solve it, run the tests, and improve from what they show. Finish with up to 3 lines that "
+            "each start 'TAKEAWAY: ' and state something you verified by running code.")
+    code, output, timed_out = stream([sys.executable, "engine/openhands_task.py", str(target), task, str(job["id"])],
+                                     on_step, 3600, None, pause_process=False)
+    if timed_out or code:
+        return "failed", with_activity("Training did not finish.\n" + output[-3000:], steps)
+    takeaways = list(dict.fromkeys(re.findall(r"^TAKEAWAY: (.{10,500})$", output, re.M)))[-3:]
+    for text in takeaways:
+        api("hunter_memories", "POST", body={"content": f"LEARNED: {text} (from practice: {topic})"[:1200],
+                                             "category": "context", "importance": 3})
+    return "done", with_activity(f"Saved {len(takeaways)} takeaway(s).\n" + output[-15000:], steps)
 
 def claim_one():
     # A one-time grant is consumed atomically by the queued -> running transition.

@@ -119,11 +119,11 @@ function JobControls({ id, status }: { id: string; status: string }) {
     } catch (e) { setError(e instanceof Error ? e.message : "Control request failed."); }
     finally { setBusy(false); }
   }
-  return <div className="jobControls">
-    {status === "paused"
-      ? <button type="button" className="stopJob" onClick={() => act("resume")} disabled={busy}>{busy ? "Resuming..." : "▶ Resume"}</button>
-      : <button type="button" className="stopJob" onClick={() => act("pause")} disabled={busy || status !== "running"}>{busy ? "Pausing..." : "Ⅱ Pause"}</button>}
-    <button type="button" className="stopJob" onClick={() => act("stop")} disabled={busy}>■ Stop</button>
+  const paused = status === "paused";
+  const icon = { minWidth: 44, minHeight: 44 };
+  return <div className="jobControls" style={{ margin: 0, flexShrink: 0 }}>
+    {(paused || status === "running") && <button type="button" className="stopJob" style={icon} onClick={() => act(paused ? "resume" : "pause")} disabled={busy} aria-label={paused ? "Resume" : "Pause"}>{busy ? "…" : paused ? "▶" : "❚❚"}</button>}
+    <button type="button" className="stopJob" style={icon} onClick={() => act("stop")} disabled={busy} aria-label="Stop">■</button>
     {error && <span className="activityNote">{error}</span>}
   </div>;
 }
@@ -201,14 +201,16 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
     return <article className={running ? "assistant thinking" : "assistant"} key={job.id}>
       <AgentAvatar />
       <div className="turn">
-        {(working || steps.length > 0) && <Progress title={finished ? "Worked on targets/" + job.target : headline(job)} steps={steps} since={createdAt ? Date.parse(createdAt) : undefined} live={working} />}
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{(working || steps.length > 0) && <Progress title={finished ? "Worked on targets/" + job.target : headline(job)} steps={steps} since={createdAt ? Date.parse(createdAt) : undefined} live={working && job.status !== "paused"} />}</div>
+          {!finished && <JobControls id={job.id} status={job.status} />}
+        </div>
         {working ? <div className="bubble typingOnly"><TypingDots /></div> : <div className="bubble">
           <div className="who">HUNTER · targets/{job.target}</div>
           <p className={"activityNow " + job.status}>{headline(job)}</p>
           {job.reason && <p className="activityNote">{job.reason}</p>}
           {job.report && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.report}</p>}
         </div>}
-        {!finished && <JobControls id={job.id} status={job.status} />}
         <OpenHandsLiveTerminal jobId={job.id} status={job.status} />
         {stale && !finished && <p className="activityNote">Can't reach job status right now. Retrying.</p>}
       </div>
