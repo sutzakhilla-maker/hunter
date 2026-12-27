@@ -105,8 +105,8 @@ export async function extractAndSaveMemories(conversationId: string, userText: s
 /** Load durable work history so a fresh chat can resume previous Hunter work. */
 export async function loadRecentWorkContext() {
   const [recent, selfInspections] = await Promise.all([
-    memoryDb("hunter_jobs", "GET", "?select=id,target_name,status,instruction,result,created_at,conversation_id&order=created_at.desc&limit=8"),
-    memoryDb("hunter_jobs", "GET", "?target_name=eq.hunter-self&select=id,target_name,status,instruction,result,created_at,conversation_id&order=created_at.desc&limit=8")
+    memoryDb("hunter_jobs", "GET", "?select=id,target_name,status,instruction,result,created_at,conversation_id&order=created_at.desc&limit=5"),
+    memoryDb("hunter_jobs", "GET", "?target_name=eq.hunter-self&select=id,target_name,status,instruction,result,created_at,conversation_id&order=created_at.desc&limit=5")
   ]);
   const byId = new Map<string, any>();
   for (const row of [...selfInspections, ...recent]) byId.set(row.id, row);
@@ -118,15 +118,36 @@ export async function loadRecentWorkContext() {
         "?job_id=eq." + encodeURIComponent(row.id) + "&select=conversation_id,status,events,updated_at");
       session = sessions[0] || null;
     } catch { /* Older jobs may not have an OpenHands session row. */ }
-    const events = Array.isArray(session?.events) ? session.events.slice(-5) : [];
+    const events = Array.isArray(session?.events) ? session.events.slice(-3) : [];
     return [
       "Job " + row.id + " | " + row.target_name + " | " + row.status + " | " + row.created_at,
       "Instruction: " + String(row.instruction || "").slice(0, 700),
-      "Saved result/progress: " + String(row.result || "(no result saved)").slice(-4500),
-      session ? "OpenHands conversation: " + session.conversation_id + " | session status: " + session.status + " | latest events: " + JSON.stringify(events).slice(0, 2500) : "No persisted OpenHands session metadata."
+      "Saved result/progress: " + String(row.result || "(no result saved)").slice(-1200),
+      session ? "OpenHands conversation: " + session.conversation_id + " | session status: " + session.status + " | latest events: " + JSON.stringify(events).slice(0, 700) : "No persisted OpenHands session metadata."
     ].join("\n");
   }));
   return summaries.length
     ? "PERSISTENT HUNTER WORK HISTORY (from previous conversations; use this to remember prior self-inspections and continue rather than restarting):\n" + summaries.join("\n\n---\n\n")
     : "";
+}
+
+
+/** Load the durable transcript for the current conversation, not just the browser's last 20 messages. */
+export async function loadConversationHistory(conversationId: string) {
+  const rows = await memoryDb("hunter_messages", "GET",
+    "?conversation_id=eq." + encodeURIComponent(conversationId) + "&select=role,content,created_at&order=created_at.desc&limit=24");
+  return rows.reverse().map((row: any) => ({ role: row.role as "user" | "assistant", content: String(row.content || "").slice(0, 2500) }));
+}
+
+/** Retrieve relevant turns from every conversation without making another model call. */
+export async function searchConversationHistory(query: string) {
+  if (!query.trim()) return [];
+  const { base, key } = config();
+  const response = await fetch(`${base}/rest/v1/rpc/hunter_search_conversation_history`, {
+    method: "POST", cache: "no-store",
+    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_query: query.slice(0, 500), p_limit: 6 })
+  });
+  if (!response.ok) throw new Error("Could not search previous Hunter conversations.");
+  return response.json() as Promise<Array<{ conversation_id: string; title: string; role: string; content: string; created_at: string }>>;
 }

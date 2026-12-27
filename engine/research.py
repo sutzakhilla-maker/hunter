@@ -125,7 +125,7 @@ def discover(topic, ecosystem, limit):
                       "note": "Only Solana/Anchor code is auditable. Check authorisation before cloning."}, indent=2))
 
 
-def prepare(repo_url, name)
+def prepare(repo_url, name):
     if not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", repo_url):
         raise RuntimeError("Only a direct https://github.com/OWNER/REPO URL is accepted.")
     if not name or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):

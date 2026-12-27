@@ -5,7 +5,7 @@ import { hasSession } from "../../../lib/auth";
 import { askProvider, requestedProvider } from "../../../lib/models";
 import { learn } from "../../../lib/learn";
 import { wakeCodespace } from "../../../lib/codespace";
-import { memoryDb, extractAndSaveMemories, linkJob, loadRecentWorkContext, saveExchange, searchMemories } from "../../../lib/memory";
+import { memoryDb, linkJob, loadRecentWorkContext, loadConversationHistory, saveExchange, searchMemories, searchConversationHistory } from "../../../lib/memory";
 import { runAgentToolLoop } from "../../../lib/agent-tools";
 
 export const runtime = "nodejs";
@@ -120,7 +120,7 @@ async function runTracked(req: NextRequest, emit: Emit) {
       return NextResponse.json({ reply: previous.assistant_reply, conversationId: previous.conversation_id });
     }
     if (previous?.status === "running" && Date.now() - Date.parse(previous.updated_at) < 150000) {
-      return NextResponse.json({ error: "Hunter is still processing this saved request.", runPending: true, runId }, { status: 202 });
+      return NextResponse.json({ error: "Hunter is still processing this saved request.", runPending: true, runId }, { status: 409 });
     }
     const checkpoint = {
       run_id: runId,
@@ -132,9 +132,41 @@ async function runTracked(req: NextRequest, emit: Emit) {
       attempts: (previous?.attempts || 0) + 1,
       updated_at: new Date().toISOString()
     };
-    if (previous) await memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}`, checkpoint);
-    else await memoryDb("hunter_chat_runs", "POST", "", checkpoint);
-    const response = await handle(req, emit);
+    if (previous) {
+      // Claim a stale/failed run with compare-and-set. Only one reconnect can own it.
+      const staleBefore = encodeURIComponent(new Date(Date.now() - 150000).toISOString());
+      const claimed = await memoryDb("hunter_chat_runs", "PATCH",
+        `?run_id=eq.${runId}&or=(status.eq.failed,status.eq.interrupted,and(status.eq.running,updated_at.lt.${staleBefore}))`,
+        checkpoint);
+      if (!claimed.length) {
+        const current = (await memoryDb("hunter_chat_runs", "GET", `?run_id=eq.${runId}&select=status,assistant_reply,conversation_id`))[0];
+        if (current?.status === "completed" && current.assistant_reply) {
+          return NextResponse.json({ reply: current.assistant_reply, conversationId: current.conversation_id });
+        }
+        return NextResponse.json({ error: "This request is already being recovered. Waiting for its existing run.", runPending: true, runId }, { status: 409 });
+      }
+    } else {
+      try {
+        await memoryDb("hunter_chat_runs", "POST", "", checkpoint);
+      } catch {
+        // A simultaneous first request may have inserted this run id already.
+        const current = (await memoryDb("hunter_chat_runs", "GET", `?run_id=eq.${runId}&select=status,assistant_reply,conversation_id`))[0];
+        if (current?.status === "completed" && current.assistant_reply) {
+          return NextResponse.json({ reply: current.assistant_reply, conversationId: current.conversation_id });
+        }
+        return NextResponse.json({ error: "This request is already running. Waiting for its existing run.", runPending: true, runId }, { status: 409 });
+      }
+    }
+    // Keep long-running serverless work fresh so a reconnect cannot mistake it for a dead run.
+    const heartbeat = setInterval(() => {
+      memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}&status=eq.running`, { updated_at: new Date().toISOString() }).catch(() => {});
+    }, 30000);
+    let response: NextResponse;
+    try {
+      response = await handle(req, emit);
+    } finally {
+      clearInterval(heartbeat);
+    }
     const payload = await response.clone().json().catch(() => ({}));
     if (response.ok && typeof payload.reply === "string") {
       await memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}`, {
@@ -166,7 +198,7 @@ async function handle(req: NextRequest, emit: Emit) {
     if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 40) {
       return NextResponse.json({ error: "Invalid message history." }, { status: 400 });
     }
-    const messages = body.messages.map((m: { role?: string; content?: string }) => {
+    let messages = body.messages.map((m: { role?: string; content?: string }) => {
       if (!["user", "assistant"].includes(m.role || "") || typeof m.content !== "string" || m.content.length > 20000) {
         throw new Error("Invalid message.");
       }
@@ -174,6 +206,13 @@ async function handle(req: NextRequest, emit: Emit) {
     });
     const lastUser: string = [...messages].reverse().find(m => m.role === "user")?.content || "";
     const conversationId = typeof body.conversationId === "string" ? body.conversationId : null;
+    if (conversationId) {
+      try {
+        const savedHistory = await loadConversationHistory(conversationId);
+        const lastSaved = savedHistory[savedHistory.length - 1];
+        messages = [...savedHistory, ...(lastSaved?.role === "user" && lastSaved.content === lastUser ? [] : [{ role: "user" as const, content: lastUser }])].slice(-40);
+      } catch { /* Use the client transcript if durable history is temporarily unavailable. */ }
+    }
     if (/^\s*(?:hunter[,\s]+)?(?:start\s+work(?:ing)?|wake\s*up)\s*[.!]*\s*$/i.test(lastUser)) {
       emit("Waking the Codespace...");
       const reply = await wakeCodespace();
@@ -364,6 +403,8 @@ async function handle(req: NextRequest, emit: Emit) {
     try {
       const memories = await searchMemories(lastUser);
       if (memories.length) memoryContext = "\n\nRELEVANT SAVED USER CONTEXT (private memory; use only when relevant):\n" + memories.map((m: { content: string; category: string }) => `- [${m.category}] ${m.content}`).join("\n");
+      const priorTurns = await searchConversationHistory(lastUser);
+      if (priorTurns.length) memoryContext += "\n\nRELEVANT PREVIOUS CONVERSATION TURNS (across all chats; use only when relevant, newest/relevant matches first):\n" + priorTurns.map((m: any) => `[${m.title} | ${m.created_at} | ${m.role}] ${m.content}`).join("\n");
       const workHistory = await loadRecentWorkContext();
       if (workHistory) memoryContext += "\n\n" + workHistory;
     } catch { /* Memory retrieval must never block the core chat. */ }
@@ -380,7 +421,7 @@ async function handle(req: NextRequest, emit: Emit) {
     let savedConversationId = conversationId;
     try {
       savedConversationId = await saveExchange(conversationId, lastUser, finalReply);
-      if (savedConversationId) await extractAndSaveMemories(savedConversationId, lastUser, finalReply);
+      // The full transcript is searchable; avoid an extra model call on every turn just to summarize memory.
     } catch (e) {
       console.error("Hunter conversation persistence failed:", e);
     }

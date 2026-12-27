@@ -59,6 +59,11 @@ export default function Home() {
   const [memorySettings, setMemorySettings] = useState({ enabled: true, auto_save: true });
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [activity, setActivity] = useState("");
+  const [recoveryRunId, setRecoveryRunId] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryPaused, setRecoveryPaused] = useState(false);
+  const recoveryPausedRef = useRef(false);
+  recoveryPausedRef.current = recoveryPaused;
   const { jobs, track, stale } = useJobs(unlocked, conversationId);
   const openChat = useRef<string | null>(null);
   openChat.current = conversationId;
@@ -106,10 +111,12 @@ export default function Home() {
     const recover = async () => {
       const runId = localStorage.getItem("hunter-pending-chat-run");
       if (!runId) return;
+      setRecoveryRunId(runId); setRecovering(true); setRecoveryPaused(false);
       setBusy(true); setActivity("Recovering your previous chat...");
       let retried = false;
       try {
         for (let attempt = 0; attempt < 100 && !cancelled; attempt++) {
+          while (recoveryPausedRef.current && !cancelled) await new Promise(resolve => setTimeout(resolve, 250));
           const res = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
           if (res?.ok) {
             const saved = await res.json();
@@ -124,11 +131,14 @@ export default function Home() {
                 setMessages((data.messages || []).map((m: any) => ({ role: m.role, content: m.content, at: Date.parse(m.created_at) })));
                 refreshConversations();
                 localStorage.removeItem("hunter-pending-chat-run");
+                setRecoveryRunId(null);
                 return;
               }
             }
             const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
             if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
+              while (recoveryPausedRef.current && !cancelled) await new Promise(resolve => setTimeout(resolve, 250));
+              if (cancelled) break;
               retried = true;
               setActivity("Resuming the saved request from its checkpoint...");
               const retry = await fetch("/api/chat", {
@@ -144,7 +154,7 @@ export default function Home() {
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "Could not recover the previous chat.");
       } finally {
-        if (!cancelled) { setBusy(false); setActivity(""); }
+        if (!cancelled) { setBusy(false); setActivity(""); setRecovering(false); }
       }
     };
     recover();
@@ -327,7 +337,7 @@ export default function Home() {
     const requestBody = isCommand
       ? { text, conversationId }
       : { conversationId, runId, messages: next.slice(-20).map(m => ({ ...m, content: m.content.slice(0, 20000) })) };
-    if (runId) localStorage.setItem("hunter-pending-chat-run", runId);
+    if (runId) { localStorage.setItem("hunter-pending-chat-run", runId); setRecoveryRunId(runId); setRecoveryPaused(false); }
     setMessages(next); setDraft(""); setBusy(true); setError("");
     try {
       setActivity(isCommand ? "Running the command..." : "Sending...");
@@ -340,9 +350,10 @@ export default function Home() {
         data = await readReply(res, setActivity);
       } catch (initialError) {
         if (!runId) throw initialError;
-        setActivity("Connection interrupted. Recovering the saved request...");
+        setRecovering(true); setActivity("Connection interrupted. Recovering the saved request...");
         let retried = false;
         for (let attempt = 0; attempt < 100; attempt++) {
+          while (recoveryPausedRef.current) await new Promise(resolve => setTimeout(resolve, 250));
           const statusRes = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
           if (statusRes?.ok) {
             const saved = await statusRes.json();
@@ -352,6 +363,7 @@ export default function Home() {
             }
             const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
             if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
+              while (recoveryPausedRef.current) await new Promise(resolve => setTimeout(resolve, 250));
               retried = true;
               setActivity("Resuming from the last saved checkpoint...");
               try {
@@ -368,7 +380,7 @@ export default function Home() {
         }
         if (!data) throw new Error("Hunter saved this request, but it has not finished yet. Reopen this chat to recover it.");
       }
-      if (runId) localStorage.removeItem("hunter-pending-chat-run");
+      if (runId) { localStorage.removeItem("hunter-pending-chat-run"); setRecoveryRunId(null); }
       // If you moved to another chat while waiting, leave that chat alone.
       if (openChat.current !== startedIn) { refreshConversations(); return; }
       setMessages([...next, { role: "assistant", content: data.reply, at: Date.now() }]);
@@ -380,7 +392,7 @@ export default function Home() {
       if (openChat.current !== startedIn) return;
       setError(err instanceof Error ? err.message : "Something went wrong");
       setMessages(next);
-    } finally { setBusy(false); setActivity(""); }
+    } finally { setBusy(false); setActivity(""); setRecovering(false); }
   }
 
   if (!unlocked) return (
@@ -434,11 +446,13 @@ export default function Home() {
       <section className="main">
         <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock profileTop" onClick={openProfileEditor} aria-label="Open chat profile">Profile</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
         <div className="conversation">
+          {recovering && recoveryRunId && <div className="recoveryControl"><button type="button" className="lock" onClick={() => setRecoveryPaused(value => !value)}>{recoveryPaused ? "Resume recovery" : "Pause recovery"}</button><span className="activityNote">Pauses automatic recovery checks and retries.</span></div>}
           {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
             <div className="orb"><HunterGhost /></div>
             <h2>What are we hunting?</h2>
             <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
+
             {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar" aria-label={profileName}>{profileImage ? <img src={profileImage} alt="" /> : profileName.slice(0, 2).toUpperCase()}</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? profileName.toUpperCase() : "HUNTER · DEEPSEEK"}</div><p className="messageText">{renderMessage(m.content)}</p></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
             {messages.length === 0 && <JobActivity jobs={jobs} stale={stale} />}
             {busy && <Thinking text={activity} />}
