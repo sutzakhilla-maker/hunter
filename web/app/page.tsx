@@ -32,6 +32,9 @@ export default function Home() {
   const [profileImage, setProfileImage] = useState("");
   const [profileDraftName, setProfileDraftName] = useState("YOU");
   const [profileDraftImage, setProfileDraftImage] = useState("");
+  const [profileDraftFile, setProfileDraftFile] = useState<File | null>(null);
+  const [profileRemoveAvatar, setProfileRemoveAvatar] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
@@ -60,16 +63,16 @@ export default function Home() {
   });
   const closeDrawerOnPhone = () => { if (window.matchMedia("(max-width: 700px)").matches) setSidebarOpen(false); };
 
-  // The personal identity is stored only in this browser and rendered only beside chat messages.
+  // Load the private workspace profile from Supabase after authentication.
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("hunter-chat-profile");
-      if (!saved) return;
-      const parsed = JSON.parse(saved);
-      if (typeof parsed.name === "string" && parsed.name.trim()) setProfileName(parsed.name.slice(0, 32));
-      if (typeof parsed.image === "string" && parsed.image.startsWith("data:image/")) setProfileImage(parsed.image);
-    } catch { /* Keep the local default if the saved profile is unavailable. */ }
-  }, []);
+    if (!unlocked) return;
+    fetch("/api/profile", { cache: "no-store" }).then(async r => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Could not load profile.");
+      setProfileName(data.name || "YOU");
+      setProfileImage(data.image || "");
+    }).catch(e => setError(e instanceof Error ? e.message : "Could not load profile."));
+  }, [unlocked]);
 
   // Phones start with the history drawer closed so it does not cover the chat.
   useEffect(() => { closeDrawerOnPhone(); }, []);
@@ -96,6 +99,8 @@ export default function Home() {
   function openProfileEditor() {
     setProfileDraftName(profileName);
     setProfileDraftImage(profileImage);
+    setProfileDraftFile(null);
+    setProfileRemoveAvatar(false);
     setShowProfile(true);
   }
   async function chooseProfileImage(file?: File) {
@@ -119,15 +124,28 @@ export default function Home() {
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Image processing is unavailable.");
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      setProfileDraftImage(canvas.toDataURL("image/jpeg", 0.78));
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("Could not prepare image.")), "image/jpeg", 0.82));
+      setProfileDraftFile(new File([blob], "profile.jpg", { type: "image/jpeg" }));
+      setProfileRemoveAvatar(false);
+      setProfileDraftImage(URL.createObjectURL(blob));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not process that image."); }
   }
-  function saveChatProfile() {
-    const next = { name: profileDraftName.trim().slice(0, 32) || "YOU", image: profileDraftImage };
+  async function saveChatProfile() {
+    setProfileSaving(true); setError("");
     try {
-      localStorage.setItem("hunter-chat-profile", JSON.stringify(next));
-      setProfileName(next.name); setProfileImage(next.image); setShowProfile(false); setError("");
-    } catch { setError("Could not save the profile in this browser. Try a smaller image."); }
+      const form = new FormData();
+      form.set("name", profileDraftName.trim().slice(0, 32) || "YOU");
+      if (profileDraftFile) form.set("avatar", profileDraftFile);
+      if (profileRemoveAvatar) form.set("removeAvatar", "true");
+      const res = await fetch("/api/profile", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save profile.");
+      setProfileName(data.name || "YOU");
+      setProfileImage(data.image || "");
+      setProfileDraftFile(null); setProfileRemoveAvatar(false);
+      setShowProfile(false);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save profile."); }
+    finally { setProfileSaving(false); }
   }
 
   async function refreshConversations() {
@@ -345,7 +363,7 @@ export default function Home() {
       </section>
       {showMemories && !memoryCollapsed && <div className="approvalBackdrop memoryBackdrop" role="presentation" onClick={() => setMemoryCollapsed(true)}><section className="approvalDialog memoryDialog" role="dialog" aria-modal="false" aria-labelledby="memoryTitle" onClick={e => e.stopPropagation()}><div className="memoryHeading"><div><p className="eyebrow">PERSONAL CONTEXT</p><h2 id="memoryTitle">Memory Manager</h2></div><button className="memoryCollapseButton" type="button" onClick={() => setMemoryCollapsed(true)}>Minimize −</button></div><p className="muted">Hunter uses relevant saved context to make future conversations more consistent. Review or remove anything here.</p><label className="memoryToggle"><input type="checkbox" checked={memorySettings.enabled} onChange={e => changeMemorySettings({ enabled: e.target.checked }).catch(err => setError(err.message))}/> Enable memory retrieval</label><label className="memoryToggle"><input type="checkbox" checked={memorySettings.auto_save} onChange={e => changeMemorySettings({ auto_save: e.target.checked }).catch(err => setError(err.message))}/> Automatically save useful context</label><div className="memoryList">{memories.length === 0 ? <p className="muted">No saved memories yet.</p> : memories.map(m => <div className="memoryCard" key={m.id}><div className="memoryMeta"><span>{m.category.toUpperCase()}</span><label><input type="checkbox" checked={m.active} onChange={e => updateMemory(m.id, { active: e.target.checked }).catch(err => setError(err.message))}/> Active</label></div><textarea defaultValue={m.content} key={m.id + m.content} maxLength={1200} onBlur={e => { if (e.target.value.trim() !== m.content) updateMemory(m.id, { content: e.target.value }).catch(err => setError(err.message)); }}/><button className="deleteMemory" onClick={() => deleteMemory(m.id).catch(err => setError(err.message))}>Delete memory</button></div>)}</div><div className="memoryFooter"><button className="decline" onClick={() => { if (window.confirm("Delete every saved memory?")) deleteMemory().catch(err => setError(err.message)); }}>Delete all memories</button><button className="lock" onClick={() => setShowMemories(false)}>Close</button></div></section></div>}
       {showMemories && memoryCollapsed && <section className="memoryDock" aria-label="Collapsed Memory Manager"><span className="memoryDockIcon">◈</span><span>Memory Manager</span><button type="button" className="lock" onClick={() => setMemoryCollapsed(false)} aria-label="Expand memory manager">Expand ↑</button><button type="button" className="lock" onClick={() => setShowMemories(false)} aria-label="Close memory manager">×</button></section>}
-      {showProfile && <div className="approvalBackdrop profileBackdrop" role="presentation" onClick={() => setShowProfile(false)}><section className="approvalDialog profileDialog" role="dialog" aria-modal="true" aria-labelledby="profileTitle" onClick={e => e.stopPropagation()}><p className="eyebrow">CHAT IDENTITY</p><h2 id="profileTitle">Your chat profile</h2><p className="muted">This name and photo appear only beside your messages in chats. They are saved in this browser and are not shown on the dashboard or public pages.</p><div className="profilePreview"><div className="avatar userAvatar">{profileDraftImage ? <img src={profileDraftImage} alt="" /> : (profileDraftName.trim() || "YOU").slice(0, 2).toUpperCase()}</div><span>{profileDraftName.trim() || "YOU"}</span></div><label className="profileField">Display name<input value={profileDraftName} maxLength={32} onChange={e => setProfileDraftName(e.target.value)} placeholder="Your name" /></label><label className="profileField">Profile photo<input type="file" accept="image/*" onChange={e => chooseProfileImage(e.target.files?.[0])} /></label><div className="profileActions"><button className="lock" type="button" onClick={() => setProfileDraftImage("")}>Remove photo</button><button className="lock" type="button" onClick={() => setShowProfile(false)}>Cancel</button><button type="button" onClick={saveChatProfile}>Save profile</button></div></section></div>}
+      {showProfile && <div className="approvalBackdrop profileBackdrop" role="presentation" onClick={() => setShowProfile(false)}><section className="approvalDialog profileDialog" role="dialog" aria-modal="true" aria-labelledby="profileTitle" onClick={e => e.stopPropagation()}><p className="eyebrow">CHAT IDENTITY</p><h2 id="profileTitle">Your chat profile</h2><p className="muted">This name and photo appear only beside your messages in chats. They are stored in the private Hunter Supabase workspace and are not shown on public pages.</p><div className="profilePreview"><div className="avatar userAvatar">{profileDraftImage ? <img src={profileDraftImage} alt="" /> : (profileDraftName.trim() || "YOU").slice(0, 2).toUpperCase()}</div><span>{profileDraftName.trim() || "YOU"}</span></div><label className="profileField">Display name<input value={profileDraftName} maxLength={32} onChange={e => setProfileDraftName(e.target.value)} placeholder="Your name" /></label><label className="profileField">Profile photo<input type="file" accept="image/*" onChange={e => chooseProfileImage(e.target.files?.[0])} /></label><div className="profileActions"><button className="lock" type="button" onClick={() => { setProfileDraftImage(""); setProfileDraftFile(null); setProfileRemoveAvatar(true); }}>Remove photo</button><button className="lock" type="button" onClick={() => setShowProfile(false)}>Cancel</button><button type="button" onClick={saveChatProfile} disabled={profileSaving}>{profileSaving ? "Saving…" : "Save profile"}</button></div></section></div>}
       {showDevices && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true"><p className="eyebrow">ACCOUNT SECURITY</p><h2>Trusted devices</h2><p className="muted">These devices can sign in with your workspace password without a new authenticator code until their 30-day trust expires.</p>{deviceList.length === 0 ? <p className="muted">No trusted devices.</p> : deviceList.map(d => <div className="deviceRow" key={d.id}><div><b>{d.label}</b><small>Last used {new Date(d.last_used_at).toLocaleString()}</small></div><button className="decline" onClick={() => revokeDevice(d.id).catch(e => setError(e.message))}>Revoke</button></div>)}<button className="lock" onClick={() => setShowDevices(false)}>Close</button></section></div>}
       {approval && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true" aria-labelledby="approvalTitle"><p className="eyebrow">PRIVILEGED RESOURCE REQUEST</p><h2 id="approvalTitle">Allow Codespace access?</h2><p className="muted">Hunter is asking to use your Codespace to run this local audit. Public research does not need this permission.</p><div className="approvalTarget"><b>Target</b><span>targets/{approval.target}</span><b>Instruction</b><span>{approval.instruction}</span></div><div className="approvalButtons"><button onClick={() => decideAccess("allow-once")} disabled={accessBusy}>Allow once</button>{!/^(PREPARE|REPAIR|TRAIN) /.test(approval.instruction) && <button onClick={() => decideAccess("allow-always")} disabled={accessBusy}>Allow always</button>}<button className="decline" onClick={() => decideAccess("decline")} disabled={accessBusy}>Decline</button></div><p className="tiny">Allow once applies only to this job. Allow always persists until you revoke it.</p></section></div>}
     </main>
