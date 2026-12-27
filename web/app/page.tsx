@@ -77,7 +77,7 @@ export default function Home() {
   const endRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const lastJob = jobs[jobs.length - 1];
-  const controllableJob = [...jobs].reverse().find(job => job.status === "running" || job.status === "paused");
+  const controllableJob = [...jobs].reverse().find(job => job.status === "running");
   // Each job sits under the reply that queued it.
   const jobSlots = jobs.map(job => {
     const i = messages.findIndex(m => m.role === "assistant" && (m.at ?? 0) >= Date.parse(job.createdAt));
@@ -493,7 +493,7 @@ export default function Home() {
           {error && <div className="error">{error}</div>}
           <form className={"composer" + (composerExpanded ? " expanded" : "")} onSubmit={send}>
             <textarea ref={composerRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter…" rows={1}/>
-            <div className="composeActions">{controllableJob && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label={controllableJob.status === "paused" ? "Continue task" : "Pause task"}>{jobControlBusy ? "…" : controllableJob.status === "paused" ? "▷ Continue" : "Ⅱ Pause"}</button>}<button type="submit" className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "Sending…" : "Send ↑"}</button></div>
+            <div className="composeActions">{controllableJob && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label="Pause session">{jobControlBusy ? "…" : "Ⅱ Pause session"}</button>}<button type="submit" className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "Sending…" : "Send ↑"}</button></div>
           </form>
         </div>
       </section>
