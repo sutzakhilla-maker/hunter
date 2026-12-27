@@ -169,8 +169,8 @@ def run_job(job, on_progress=None):
             return "failed", with_activity("OpenHands audit timed out after four hours.", steps)
         if job.get("id") and cancelled(job["id"]):
             return "rejected", with_activity("OpenHands execution was stopped by a job cancellation request.", steps)
-        if code:
-            return "failed", with_activity("OpenHands execution failed. Worker output:\\n" + output[-5000:], steps)
+        if code or "OPENHANDS_ERROR:" in output:
+            return "failed", with_activity("OpenHands execution failed or returned an incomplete audit. Worker output:\\n" + output[-7000:], steps)
         if repairing:
             patches = re.findall(r"^Patch: (runs/openhands-[\d-]+/openhands\.patch)$", output, re.M)
             if not patches:
