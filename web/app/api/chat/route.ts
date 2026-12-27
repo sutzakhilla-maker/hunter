@@ -5,7 +5,7 @@ import { hasSession } from "../../../lib/auth";
 import { askProvider, requestedProvider } from "../../../lib/models";
 import { learn } from "../../../lib/learn";
 import { wakeCodespace } from "../../../lib/codespace";
-import { memoryDb, linkJob, loadRecentWorkContext, loadConversationHistory, saveExchange, searchMemories, searchConversationHistory } from "../../../lib/memory";
+import { memoryDb, linkJob, loadRecentWorkContext, loadConversationHistory, saveExchange, searchMemories, searchConversationHistory, extractAndSaveMemories } from "../../../lib/memory";
 import { runAgentToolLoop } from "../../../lib/agent-tools";
 
 export const runtime = "nodejs";
@@ -206,6 +206,8 @@ async function handle(req: NextRequest, emit: Emit) {
     });
     const lastUser: string = [...messages].reverse().find(m => m.role === "user")?.content || "";
     const conversationId = typeof body.conversationId === "string" ? body.conversationId : null;
+    // Save concise durable context at the start of this turn, not in a later conversation.
+    try { await extractAndSaveMemories(conversationId, lastUser); } catch { /* Memory saving must not block chat. */ }
     if (conversationId) {
       try {
         const savedHistory = await loadConversationHistory(conversationId);
