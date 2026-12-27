@@ -94,6 +94,53 @@ export default function Home() {
     if (!unlocked) return;
     refreshConversations();
     fetch("/api/codespace-access", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.mode === "always" || d.mode === "denied") setAccessMode(d.mode); }).catch(() => {});
+    let cancelled = false;
+    const recover = async () => {
+      const runId = sessionStorage.getItem("hunter-pending-chat-run");
+      if (!runId) return;
+      setBusy(true); setActivity("Recovering your previous chat...");
+      let retried = false;
+      try {
+        for (let attempt = 0; attempt < 100 && !cancelled; attempt++) {
+          const res = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
+          if (res?.ok) {
+            const saved = await res.json();
+            if (saved.status === "completed" && saved.conversation_id) {
+              const chat = await fetch("/api/conversations", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: saved.conversation_id })
+              });
+              const data = await chat.json();
+              if (chat.ok && !cancelled) {
+                setConversationId(saved.conversation_id);
+                setMessages((data.messages || []).map((m: any) => ({ role: m.role, content: m.content, at: Date.parse(m.created_at) })));
+                refreshConversations();
+                sessionStorage.removeItem("hunter-pending-chat-run");
+                return;
+              }
+            }
+            const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
+            if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
+              retried = true;
+              setActivity("Resuming the saved request from its checkpoint...");
+              const retry = await fetch("/api/chat", {
+                method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
+                body: JSON.stringify({ conversationId: saved.conversation_id || null, runId, messages: saved.messages_json || [{ role: "user", content: saved.user_message }] })
+              });
+              try { await readReply(retry, setActivity); } catch { /* Poll the persistent run record below. */ }
+            }
+          }
+          await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+        if (!cancelled) setError("The previous request is saved in Hunter, but still needs recovery. Its prompt has not been discarded.");
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Could not recover the previous chat.");
+      } finally {
+        if (!cancelled) { setBusy(false); setActivity(""); }
+      }
+    };
+    recover();
+    return () => { cancelled = true; };
   }, [unlocked]);
 
   function openProfileEditor() {
