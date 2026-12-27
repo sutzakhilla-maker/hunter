@@ -155,7 +155,6 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
             initial_status = job_rows[0].get("status", "running") if job_rows else "running"
             session_db("POST", "?on_conflict=job_id", {"job_id":job_id,"conversation_id":session_id,"status":initial_status})
             conversation = Conversation(agent=agent, workspace=workspace,
-                persistence_dir=str(ROOT / "runs" / "openhands-sessions" / job_id / "conversation"),
                 conversation_id=uuid.UUID(session_id))
             try:
                 conversation.send_message(
