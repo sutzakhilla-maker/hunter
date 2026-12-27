@@ -6,6 +6,7 @@ from persistence import save_run
 from progress import report as progress
 from reviewer import second_opinion
 from guard import authorised, find_symlinks, is_anchor
+import lessons as taught
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "hunter-sandbox"
@@ -116,6 +117,7 @@ def main():
                 versions.setdefault(p["name"], []).append(p["version"])
     lessons_file = ROOT / "runs" / "lessons.jsonl"
     lessons = lessons_file.read_text()[-4000:] if lessons_file.exists() else ""
+    lessons += "\nLessons from the owner:\n" + taught.load()
     system = docs("SYSTEM.md", "SAFETY.md", "METHOD.md", "CHECKLIST.md", "CREATIVE.md")
 
     print("Hunting...")

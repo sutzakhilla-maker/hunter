@@ -243,10 +243,11 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
                 old, new = before.get(name, ""), after.get(name, "")
                 if old == new:
                     continue
-                changes.extend(difflib.unified_diff(
-                    old.splitlines(True), new.splitlines(True),
-                    fromfile="a/" + name, tofile="b/" + name
-                ))
+                changes.extend(
+                    line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                    for line in difflib.unified_diff(
+                        old.splitlines(True), new.splitlines(True),
+                        fromfile="a/" + name, tofile="b/" + name))
             patch = "".join(changes)
             if len(patch) > MAX_PATCH:
                 raise RuntimeError("OpenHands generated a patch larger than the 80 KB review limit.")

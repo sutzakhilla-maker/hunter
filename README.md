@@ -38,6 +38,13 @@ docker compose logs -f worker
 
 Set `HUNTER_WORKER=docker` in Vercel and redeploy, so "start working" no longer tries to wake a Codespace. Stop the Codespace worker.
 
+## Teach and repair
+
+- `lesson: ...` in chat saves a lesson that later audits read.
+- `repair yourself: ...` asks for a fix. After **Allow once**, the worker opens a pull request. It never merges. It may only change some files in `engine/`, `tests/` and `hunter/`; safety and approval files are refused (see `engine/repair.py`).
+
+Repair needs `HUNTER_REPAIR_TOKEN` on the worker: a fine-grained token for this repository with Contents and Pull requests write. That token can also push to `main`, so add branch protection if your plan supports it.
+
 ## Find protocols
 
 ```bash

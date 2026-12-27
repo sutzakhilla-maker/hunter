@@ -4,6 +4,7 @@ import json, os, re, secrets, signal, subprocess, sys, threading, time, urllib.p
 from collections import deque
 from pathlib import Path
 from guard import authorised
+from repair import open_pr
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = os.environ["SUPABASE_URL"].rstrip("/")
@@ -43,7 +44,7 @@ def stream(args, on_step, timeout, stopped=None, pause_process=True):
     marker, tail, timed_out = f"@@{token} ", deque(maxlen=300), threading.Event()
     p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          errors="replace", start_new_session=True,
-                         env={**os.environ, "HUNTER_PROGRESS_TOKEN": token, "PYTHONUNBUFFERED": "1"})
+                         env={**{k: v for k, v in os.environ.items() if k != "HUNTER_REPAIR_TOKEN"}, "HUNTER_PROGRESS_TOKEN": token, "PYTHONUNBUFFERED": "1"})
 
     def kill():
         try:
@@ -122,6 +123,10 @@ def run_job(job, on_progress=None):
             except (OSError, ValueError) as exc:
                 print("Progress update failed:", exc)
 
+    repairing = is_self and instruction.startswith("REPAIR ")
+    if repairing and job.get("grant") != "once":
+        return "rejected", "Self-repair needs a fresh Allow once approval."
+
     openhands_match = re.search(r"\bopenhands\s*:\s*(.{1,4000})", instruction, re.I | re.S)
     if is_self and not openhands_match:
         return "rejected", "Hunter self-inspection must use the isolated OpenHands workflow."
@@ -141,6 +146,15 @@ def run_job(job, on_progress=None):
             return "rejected", with_activity("OpenHands execution was stopped by a job cancellation request.", steps)
         if code:
             return "failed", with_activity("OpenHands execution failed. Worker output:\\n" + output[-5000:], steps)
+        if repairing:
+            patches = re.findall(r"^Patch: (runs/openhands-[\d-]+/openhands\.patch)$", output, re.M)
+            if not patches:
+                return "done", with_activity("No code change was proposed.\n" + output[-15000:], steps)
+            try:
+                url = open_pr(ROOT / patches[-1], job["id"])
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                return "failed", with_activity(f"{exc}\n{output[-15000:]}", steps)
+            return "done", with_activity(f"Pull request for your review: {url}\n" + output[-15000:], steps)
         return "done", with_activity(output[-20000:], steps)
 
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
