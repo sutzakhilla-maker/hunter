@@ -15,6 +15,7 @@ create table if not exists public.hunter_chat_runs (
   run_id uuid primary key,
   conversation_id uuid references public.hunter_conversations(id) on delete set null,
   user_message text not null check (char_length(user_message) between 1 and 20000),
+  messages_json jsonb not null default '[]'::jsonb,
   status text not null default 'queued' check (status in ('queued','running','interrupted','completed','failed')),
   assistant_reply text,
   error_text text,
