@@ -24,7 +24,7 @@ from openhands.tools.preset.default import get_default_agent
 from openhands.workspace import DockerWorkspace
 
 from narrate import describe
-from llm_config import openhands_llm_config
+from llm_config import RETRY, openhands_llm_config
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = os.getenv("OPENHANDS_SERVER_IMAGE", "ghcr.io/openhands/agent-server:latest-python")
@@ -120,6 +120,7 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
             model=llm_config["model"],
             base_url=llm_config["base_url"],
             api_key=SecretStr(api_key),
+            **RETRY,
         )
         agent = get_default_agent(llm=llm, cli_mode=True)
         with DockerWorkspace(

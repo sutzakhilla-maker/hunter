@@ -1,6 +1,10 @@
 """Explicit provider routing for OpenHands/LiteLLM."""
 import os
 
+# Free tiers answer "at capacity" for minutes at a time. Waits double from 8 s up to 2 min,
+# about 12 minutes in all, before the run gives up. The SDK default is about 2 minutes.
+RETRY = {"num_retries": 10, "retry_min_wait": 8, "retry_max_wait": 120}
+
 
 def openhands_llm_config(environ=None):
     env = os.environ if environ is None else environ
