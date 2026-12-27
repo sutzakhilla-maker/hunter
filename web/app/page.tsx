@@ -52,6 +52,7 @@ export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [jobControlBusy, setJobControlBusy] = useState(false);
+  const [composerExpanded, setComposerExpanded] = useState(false);
   const [error, setError] = useState("");
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const [accessMode, setAccessMode] = useState<"denied" | "always">("denied");
@@ -106,7 +107,9 @@ export default function Home() {
     const field = composerRef.current;
     if (!field) return;
     field.style.height = "0px";
-    field.style.height = Math.min(field.scrollHeight, 220) + "px";
+    const height = Math.min(field.scrollHeight, 220);
+    field.style.height = height + "px";
+    setComposerExpanded(height > 34);
   }, [draft]);
 
   useEffect(() => {
@@ -489,9 +492,9 @@ export default function Home() {
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
-          <form className="composer" onSubmit={send}>
+          <form className={"composer" + (composerExpanded ? " expanded" : "")} onSubmit={send}>
             <textarea ref={composerRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter…" rows={1}/>
-            <div className="composeFoot"><span>Defensive research · Authorized testing only</span><div className="composeActions">{controllableJob && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label={controllableJob.status === "paused" ? "Continue task" : "Pause task"}>{jobControlBusy ? "…" : controllableJob.status === "paused" ? "▷ Continue" : "Ⅱ Pause"}</button>}<button className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "…" : "↑"}</button></div></div>
+            <div className="composeActions">{controllableJob && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label={controllableJob.status === "paused" ? "Continue task" : "Pause task"}>{jobControlBusy ? "…" : controllableJob.status === "paused" ? "▷ Continue" : "Ⅱ Pause"}</button>}<button className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "…" : "↑"}</button></div>
           </form>
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
