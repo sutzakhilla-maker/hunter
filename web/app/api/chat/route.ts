@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event: object) => {
-        if (open) controller.enqueue(encoder.encode(JSON.stringify(event) + "\\n"));
+        if (open) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       heartbeat = setInterval(() => send({ type: "ping" }), 15000);
       try {
