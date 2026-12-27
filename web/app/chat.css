@@ -48,3 +48,11 @@ body .eyebrow,body .tiny,body .brand small,body .sideLabel,body .mutedItem em,bo
 .memoryCollapseButton{appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 12px;border:1px solid #666;border-radius:8px;background:#303030;color:#f2f2f2;font:600 12px/1.2 var(--font-ui),Arial,sans-serif;cursor:pointer;position:relative;z-index:2}
 .memoryCollapseButton:hover{background:#414141;border-color:#888}
 .memoryCollapseButton:focus-visible{outline:2px solid #9abfff;outline-offset:2px}
+
+
+/* Compact chat formatting and an always-visible profile entry point. */
+.messages article .bubble p.messageText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.messageText strong{font-weight:700;color:#fff}
+.messageText em{font-style:italic}
+.topActions .profileTop{display:inline-flex;align-items:center;justify-content:center;min-width:66px}
+@media(max-width:700px){.topActions .profileTop{display:inline-flex!important;min-width:54px;padding:7px 9px;font-size:11px}.topActions .memoryTop{display:none}}
