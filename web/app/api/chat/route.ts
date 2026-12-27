@@ -115,6 +115,7 @@ async function runTracked(req: NextRequest, emit: Emit) {
     const checkpoint = {
       run_id: runId,
       user_message: userText,
+      messages_json: body.messages,
       conversation_id: typeof body.conversationId === "string" ? body.conversationId : null,
       status: "running",
       error_text: null,
