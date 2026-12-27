@@ -137,6 +137,8 @@ export default function Home() {
             }
             const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
             if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
+              while (recoveryPausedRef.current && !cancelled) await new Promise(resolve => setTimeout(resolve, 250));
+              if (cancelled) break;
               retried = true;
               setActivity("Resuming the saved request from its checkpoint...");
               const retry = await fetch("/api/chat", {
@@ -361,6 +363,7 @@ export default function Home() {
             }
             const stale = Date.now() - Date.parse(saved.updated_at || "") > 150000;
             if (!retried && (saved.status === "interrupted" || saved.status === "failed" || (saved.status === "running" && stale))) {
+              while (recoveryPausedRef.current) await new Promise(resolve => setTimeout(resolve, 250));
               retried = true;
               setActivity("Resuming from the last saved checkpoint...");
               try {
