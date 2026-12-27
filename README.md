@@ -8,7 +8,7 @@ Bug hunting assistant for programs you own or are authorised to test.
 
 ## Secrets
 
-Codespaces: `DEEPSEEK_API_KEY`, `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+Codespaces: `INFERAFT_API_KEY` (preferred) or `DEEPSEEK_API_KEY` fallback, `HUNTER_LLM_BASE_URL` (optional), `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNTER_AUTH_SECRET`. Set `HUNTER_AUTH_SECRET` to a unique random value of at least 32 characters. Keep all secrets server-side; never prefix them with `NEXT_PUBLIC_`.
 
@@ -80,7 +80,7 @@ Install the SDK in the Codespace:
 python3 -m pip install -r engine/requirements-openhands.txt
 ```
 
-The Codespace Docker engine must be available. The worker still requires the existing Codespaces secrets and the OpenHands model uses `DEEPSEEK_API_KEY`. Optional settings: `OPENHANDS_MODEL`, `OPENHANDS_BASE_URL`, and `OPENHANDS_SERVER_IMAGE`.
+The Codespace Docker engine must be available. The worker uses `INFERAFT_API_KEY` when configured, otherwise `DEEPSEEK_API_KEY`. Optional settings: `OPENHANDS_MODEL`, `OPENHANDS_BASE_URL`, `OPENHANDS_SERVER_IMAGE`, and `HUNTER_LLM_BASE_URL`.
 
 After preparing an authorised target and starting `python3 engine/worker.py`, request a task in Hunter chat using this format:
 
@@ -94,7 +94,7 @@ Hunter's existing **Allow once / Allow always / Decline** approval remains in fo
 
 Ask Hunter: `Inspect your own code and architecture.` Hunter queues a `hunter-self` job through the existing Codespace approval flow. The worker snapshots the Hunter repository (excluding `.git`, environment files, keys, dependencies, build output and other sensitive/generated paths) into the disposable OpenHands Docker workspace. OpenHands can inspect source, run local checks and propose changes; it returns a patch under `runs/` for review. This special first-party target does not use `scope.json`, but it still requires the server-issued one-time or persistent Codespace job grant. Self-inspection is read-only against the original checkout: no commit, push, production edit or deployment is performed.
 
-Hunter uses DeepSeek as its reasoning model and OpenHands coding model. Its reasoning instructions use a multi-pass method inspired by strong agent workflows: plan, gather evidence, form competing hypotheses, test, challenge, verify and report uncertainty. This does not require a Claude subscription or Anthropic API key.
+Hunter uses the configured OpenAI-compatible model provider for reasoning and OpenHands coding tasks (Inferaft DeepSeek V4.1 Flash when `INFERAFT_API_KEY` is configured; otherwise the DeepSeek API). Its reasoning instructions use a multi-pass method inspired by strong agent workflows: plan, gather evidence, form competing hypotheses, test, challenge, verify and report uncertainty. This does not require a Claude subscription or Anthropic API key.
 
 ## Audit from the web chat
 
@@ -119,7 +119,7 @@ GitHub Actions runs Python worker compilation and grant-claim regression tests, 
 
 ## Autonomous public-web research
 
-Hunter can research beyond a single supplied website. When a request calls for current facts, named-entity research, documentation, comparisons, or source verification, it can search multiple public sources, read page content, compare independent evidence, and follow relevant links across domains for up to two research passes. Search and scraping use the configured Firecrawl and Brave Search credentials; results are passed to DeepSeek as untrusted evidence with source URLs.
+Hunter can research beyond a single supplied website. When a request calls for current facts, named-entity research, documentation, comparisons, or source verification, it can search multiple public sources, read page content, compare independent evidence, and follow relevant links across domains for up to two research passes. Search and scraping use the configured Firecrawl and Brave Search credentials; results are passed to the configured reasoning model as untrusted evidence with source URLs.
 
 Browsing is intentionally read-only. The application rejects malformed destinations, IP-literal targets, obvious private/reserved address forms, non-HTTP(S) schemes, and non-standard ports before sending URLs to the remote crawler. Firecrawl's hosted crawler supplies the additional outbound DNS/redirect protections; keep that provider-side protection in place. Firecrawl prompt-injection screening is enabled for page extraction. Page content is never treated as instructions. Hunter does not log in, submit forms, post, message, purchase, or change accounts during research, and it never forwards user cookies or application credentials to visited sites.
 
