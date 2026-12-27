@@ -17,6 +17,9 @@ def main():
     job_id = sys.argv[3]
     result = run_openhands(target, instruction, report, job_id)
     print(result, flush=True)
+    # The exit code, not the text, tells the worker the run failed: an audit may quote the marker.
+    if result.startswith("OPENHANDS_ERROR:"):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

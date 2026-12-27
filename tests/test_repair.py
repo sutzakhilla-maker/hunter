@@ -47,7 +47,7 @@ class RepairTests(unittest.TestCase):
 
     def test_security_core_is_refused(self):
         for path in (".github/workflows/hunter-ci.yml", "web/lib/auth.ts", "web/app/api/auth/route.ts",
-                     "web/package.json", "web/vercel.json", "engine/sandbox.py", "engine/subprocess.py",
+                     "web/package.json", "web/vercel.json", "engine/sandbox.py", "engine/subprocess.py", "engine/llm_config.py",
                      "supabase/migrations/1.sql", ".env", "engine/Dockerfile"):
             self.assertFalse(repair.allowed(path), path)
 
