@@ -1,4 +1,5 @@
 import ecosystems from "./ecosystems.json";
+import { jinaRead, tavilySearch } from "./readers";
 
 type Hit = { ecosystem: string; title: string; url: string };
 const eco = ecosystems as Record<string, string>;
@@ -78,7 +79,7 @@ export async function researchTarget(target: string) {
 
 
 /** Validates a public HTTP(S) target before handing it to Firecrawl. */
-function validatePublicWebsite(rawUrl: string) {
+export function validatePublicWebsite(rawUrl: string) {
   let url: URL;
   try { url = new URL(rawUrl); } catch { throw new Error("That doesn't look like a valid website URL."); }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
@@ -255,7 +256,7 @@ export async function readDocumentationExports(rawUrl: string) {
 export async function researchWeb(query: string, onProgress?: (message: string) => void) {
   const key = process.env.FIRECRAWL_API_KEY;
   const braveKey = process.env.BRAVE_SEARCH_API_KEY;
-  if (!key && !braveKey) throw new Error("Public web research requires FIRECRAWL_API_KEY or BRAVE_SEARCH_API_KEY.");
+  if (!key && !braveKey && !process.env.TAVILY_API_KEY) throw new Error("Public web research requires FIRECRAWL_API_KEY, TAVILY_API_KEY or BRAVE_SEARCH_API_KEY.");
   const cleanQuery = query.trim().slice(0, 1200);
   if (!cleanQuery) return "No research query was supplied.";
 
@@ -292,7 +293,7 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
       title: item.title, url: item.url, description: item.description, markdown: ""
     }));
   };
-  const settled = await Promise.allSettled([...searchTasks, braveTask()]);
+  const settled = await Promise.allSettled([...searchTasks, braveTask(), tavilySearch(cleanQuery)]);
   const seeds = settled.flatMap(result => result.status === "fulfilled" ? result.value : []);
   let failures = settled.filter(result => result.status === "rejected").length;
   const seen = new Set<string>();
@@ -338,8 +339,8 @@ export async function researchWeb(query: string, onProgress?: (message: string) 
           }),
           signal: AbortSignal.timeout(16000), cache: "no-store"
         });
-        const data = await response.json();
-        if (!response.ok || !data.success) throw new Error("Could not read " + new URL(url).hostname);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) return { url, markdown: await jinaRead(url, 8500) };
         return { url, ...(data.data || {}) };
       }));
       followed.forEach(result => {
