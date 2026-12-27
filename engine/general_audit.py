@@ -28,7 +28,8 @@ def source_files(root):
 def ask_deepseek(api_key, model, system, user):
     body = {"model":model,"response_format":{"type":"json_object"},"temperature":0.1,"max_tokens":3500,
             "messages":[{"role":"system","content":system},{"role":"user","content":user}]}
-    req = urllib.request.Request("https://api.deepseek.com/chat/completions",json.dumps(body).encode(),
+    base_url=os.getenv("HUNTER_LLM_BASE_URL", "https://inferaft.com/v1" if os.getenv("INFERAFT_API_KEY") else "https://api.deepseek.com").rstrip("/")
+    req = urllib.request.Request(base_url+"/chat/completions",json.dumps(body).encode(),
         {"Authorization":"Bearer "+api_key,"Content-Type":"application/json"})
     try:
         with urllib.request.urlopen(req,timeout=180) as response:
@@ -125,8 +126,8 @@ def main():
                       "evidence":line.strip()[:240]})
                     break
 
-    api_key=os.getenv("DEEPSEEK_API_KEY")
-    model=os.getenv("HUNT_MODEL","deepseek-v4-pro")
+    api_key=os.getenv("INFERAFT_API_KEY") or os.getenv("DEEPSEEK_API_KEY")
+    model=os.getenv("HUNT_MODEL", "deepseek-v4.1-flash" if os.getenv("INFERAFT_API_KEY") else "deepseek-v4-pro")
     ai_findings,provider_error=[],None
     if api_key:
         system=("You are a senior application and smart-contract security auditor. Audit source code defensively. "
@@ -151,11 +152,11 @@ def main():
                 ai_findings.extend(validate_findings(result.get("findings",[]),batch))
             except Exception as exc:
                 provider_error=str(exc)
-                progress("DeepSeek analysis stopped: "+provider_error[:180])
+                progress("LLM analysis stopped: "+provider_error[:180])
                 break
-            progress(f"DeepSeek reviewed pass {index}/{len(groups)}; {len(ai_findings)} evidence-checked candidate(s).")
+            progress(f"LLM reviewed pass {index}/{len(groups)}; {len(ai_findings)} evidence-checked candidate(s).")
     else:
-        provider_error="DEEPSEEK_API_KEY is not configured; only local heuristic checks ran."
+        provider_error="Neither INFERAFT_API_KEY nor DEEPSEEK_API_KEY is configured; only local heuristic checks ran."
 
     merged,seen=[],set()
     for item in ai_findings+heuristic:
@@ -165,7 +166,7 @@ def main():
     merged.sort(key=lambda x:(order.get(x["severity"],5),x["path"],x["line"]))
     report=["# Hunter security source audit","Target: "+target.name,"Instruction: "+instruction,
       "Detected technologies: "+", ".join(tech),"Source files reviewed: "+str(len(files)),
-      "Analysis: "+("DeepSeek-assisted, evidence-checked source review" if api_key else "Local heuristic pattern review only"),
+      "Analysis: "+("LLM-assisted, evidence-checked source review" if api_key else "Local heuristic pattern review only"),
       "","**Important:** These are source-review candidates, not confirmed vulnerabilities. No exploit or runtime reproduction was performed."]
     if provider_error: report+=["","Analysis limitation: "+provider_error]
     for item in merged:
