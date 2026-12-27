@@ -2,6 +2,7 @@ const API = "https://api.github.com";
 
 /** Starts Hunter's own Codespace. Returns the message to show in chat. */
 export async function wakeCodespace(): Promise<string> {
+  if (process.env.HUNTER_WORKER === "docker") return "Hunter's worker runs in Docker, so there is no Codespace to wake. Send your audit.";
   const token = process.env.GITHUB_CODESPACE_TOKEN;
   if (!token) return "I can't wake the Codespace yet. Add GITHUB_CODESPACE_TOKEN in Vercel, then redeploy.";
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "hunter" };
