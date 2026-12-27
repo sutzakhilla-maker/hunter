@@ -71,23 +71,89 @@ type Emit = (text: string) => void;
 export async function POST(req: NextRequest) {
   if (!(await hasSession())) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
   if (!process.env.DEEPSEEK_API_KEY) return NextResponse.json({ error: "Server setup incomplete: DEEPSEEK_API_KEY is missing." }, { status: 503 });
-  if (!req.headers.get("accept")?.includes("application/x-ndjson")) return handle(req, () => {});
+  if (!req.headers.get("accept")?.includes("application/x-ndjson")) return runTracked(req, () => {});
 
   const encoder = new TextEncoder();
   let open = true;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event: object) => {
         if (open) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
-      const res = await handle(req, text => send({ type: "activity", text }));
-      const data = await res.json();
-      send(res.ok ? { type: "done", data } : { type: "error", error: data.error });
-      if (open) controller.close();
+      heartbeat = setInterval(() => send({ type: "ping" }), 15000);
+      try {
+        const res = await runTracked(req, text => send({ type: "activity", text }));
+        const data = await res.json();
+        send(res.ok ? { type: "done", data } : { type: "error", error: data.error });
+        if (open) controller.close();
+      } finally {
+        if (heartbeat) clearInterval(heartbeat);
+      }
     },
-    cancel() { open = false; }
+    cancel() { open = false; if (heartbeat) clearInterval(heartbeat); }
   });
-  return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform" } });
+  return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" } });
+}
+
+
+/**
+ * Store a durable checkpoint before expensive model/tool work. If the browser
+ * disconnects, the same run id can retrieve a completed reply or safely retry
+ * after the serverless execution window has elapsed.
+ */
+async function runTracked(req: NextRequest, emit: Emit) {
+  let body: any;
+  try { body = await req.clone().json(); } catch { return handle(req, emit); }
+  const runId = typeof body.runId === "string" && /^[0-9a-f-]{36}$/i.test(body.runId) ? body.runId : null;
+  if (!runId || !Array.isArray(body.messages)) return handle(req, emit);
+  const userText = [...body.messages].reverse().find((m: any) => m?.role === "user" && typeof m.content === "string")?.content?.slice(0, 20000);
+  if (!userText) return handle(req, emit);
+  try {
+    const existing = await memoryDb("hunter_chat_runs", "GET", `?run_id=eq.${runId}&select=run_id,status,assistant_reply,error_text,conversation_id,updated_at,attempts`);
+    const previous = existing[0];
+    if (previous?.status === "completed" && previous.assistant_reply) {
+      return NextResponse.json({ reply: previous.assistant_reply, conversationId: previous.conversation_id });
+    }
+    if (previous?.status === "running" && Date.now() - Date.parse(previous.updated_at) < 150000) {
+      return NextResponse.json({ error: "Hunter is still processing this saved request.", runPending: true, runId }, { status: 202 });
+    }
+    const checkpoint = {
+      run_id: runId,
+      user_message: userText,
+      messages_json: body.messages,
+      conversation_id: typeof body.conversationId === "string" ? body.conversationId : null,
+      status: "running",
+      error_text: null,
+      attempts: (previous?.attempts || 0) + 1,
+      updated_at: new Date().toISOString()
+    };
+    if (previous) await memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}`, checkpoint);
+    else await memoryDb("hunter_chat_runs", "POST", "", checkpoint);
+    const response = await handle(req, emit);
+    const payload = await response.clone().json().catch(() => ({}));
+    if (response.ok && typeof payload.reply === "string") {
+      await memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}`, {
+        status: "completed", assistant_reply: payload.reply.slice(0, 20000),
+        conversation_id: payload.conversationId || checkpoint.conversation_id,
+        error_text: null, updated_at: new Date().toISOString()
+      });
+    } else {
+      await memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}`, {
+        status: "failed", error_text: String(payload.error || "Chat request failed.").slice(0, 1000),
+        updated_at: new Date().toISOString()
+      });
+    }
+    return response;
+  } catch (error) {
+    try {
+      await memoryDb("hunter_chat_runs", "PATCH", `?run_id=eq.${runId}`, {
+        status: "failed", error_text: (error instanceof Error ? error.message : "Chat request failed.").slice(0, 1000),
+        updated_at: new Date().toISOString()
+      });
+    } catch { /* Preserve the original request failure. */ }
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not checkpoint chat request." }, { status: 503 });
+  }
 }
 
 async function handle(req: NextRequest, emit: Emit) {

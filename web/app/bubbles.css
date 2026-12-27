@@ -24,3 +24,17 @@
 @media(prefers-reduced-motion:reduce){.liveDots i{animation:none}}
 
 .stopJob{background:#2c2b27;border:1px solid #70404a;color:#ffc6ca;border-radius:999px;padding:7px 16px;font-size:12px}
+
+
+/* Speaker tails sit on the side facing the matching speaker avatar. */
+.messages article .bubble::after{left:-8px;right:auto;bottom:9px;width:13px;height:15px;transform:none;background:inherit;clip-path:polygon(100% 0,100% 100%,0 68%)}
+.messages article.user .bubble::after{left:auto;right:-8px;bottom:9px;transform:none;clip-path:polygon(0 0,0 100%,100% 68%)}
+.userAvatar{overflow:hidden;border-radius:50%;font-weight:700;letter-spacing:.02em}
+.userAvatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.profilePreview{display:flex;align-items:center;gap:12px;margin:18px 0;padding:12px;background:#091222;border:1px solid #1e3048;border-radius:12px}
+.profilePreview .avatar{width:48px;height:48px;flex-basis:48px}
+.profileField{display:grid;gap:7px;margin:14px 0;color:#aabbd1;font-size:12px}
+.profileField input:not([type=file]){width:100%;padding:11px 12px;border:1px solid #29415f;border-radius:9px;background:#091222;color:#f2f6ff}
+.profileField input[type=file]{width:100%;font-size:12px;color:#aabbd1}
+.profileActions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:20px}
+.profileActions button:last-child{border:1px solid #3769a5;border-radius:9px;background:#15365d;color:#fff;padding:10px 14px}
