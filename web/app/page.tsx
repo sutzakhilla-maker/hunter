@@ -16,7 +16,12 @@ type Conversation = { id: string; title: string; created_at: string; updated_at:
 type Memory = { id: string; content: string; category: string; importance: number; active: boolean };
 
 function renderMessage(content: string) {
-  return content.split(/(\*\*[^*]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))/g).map((part, index) => {
+  const parts = content.split(/(https?:\/\/[^\s<>()]+|www\.[^\s<>()]+|\*\*[^*]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))/g);
+  return parts.map((part, index) => {
+    if (/^(https?:\/\/|www\.)/i.test(part)) {
+      const href = part.startsWith("www.") ? "https://" + part : part;
+      return <a className="hubLink" href={href} target="_blank" rel="noopener noreferrer" key={index}>{part}</a>;
+    }
     if (part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
     if (part.startsWith("*") && part.endsWith("*")) return <em key={index}>{part.slice(1, -1)}</em>;
     return <Fragment key={index}>{part}</Fragment>;
@@ -46,6 +51,8 @@ export default function Home() {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
+  const [jobControlBusy, setJobControlBusy] = useState(false);
+  const [composerExpanded, setComposerExpanded] = useState(false);
   const [error, setError] = useState("");
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const [accessMode, setAccessMode] = useState<"denied" | "always">("denied");
@@ -68,7 +75,9 @@ export default function Home() {
   const openChat = useRef<string | null>(null);
   openChat.current = conversationId;
   const endRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const lastJob = jobs[jobs.length - 1];
+  const controllableJob = [...jobs].reverse().find(job => job.status === "running" || job.status === "paused");
   // Each job sits under the reply that queued it.
   const jobSlots = jobs.map(job => {
     const i = messages.findIndex(m => m.role === "assistant" && (m.at ?? 0) >= Date.parse(job.createdAt));
@@ -93,6 +102,15 @@ export default function Home() {
   useEffect(() => {
     if (messages.length) endRef.current?.scrollIntoView({ block: "nearest" });
   }, [messages.length, activity, lastJob?.status, lastJob?.steps.length]);
+
+  useEffect(() => {
+    const field = composerRef.current;
+    if (!field) return;
+    field.style.height = "0px";
+    const height = Math.min(field.scrollHeight, 220);
+    field.style.height = height + "px";
+    setComposerExpanded(height > 34);
+  }, [draft]);
 
   useEffect(() => {
     if (!otpUri) { setQrData(""); return; }
@@ -326,6 +344,19 @@ export default function Home() {
   async function logout() {
     try { await auth("logout"); } finally { setUnlocked(false); setStage("password"); setMessages([]); }
   }
+  async function toggleLatestJob() {
+    if (!controllableJob) return;
+    setJobControlBusy(true); setError("");
+    try {
+      const action = controllableJob.status === "paused" ? "resume" : "pause";
+      const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: controllableJob.id, action }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not update the running task.");
+      window.dispatchEvent(new CustomEvent("hunter-job-refresh"));
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not update the running task."); }
+    finally { setJobControlBusy(false); }
+  }
+
   async function send(e: FormEvent) {
     e.preventDefault();
     const text = draft.trim();
@@ -444,7 +475,7 @@ export default function Home() {
       </aside>
       {sidebarOpen && <button className="drawerScrim" type="button" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />}
       <section className="main">
-        <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION <span className="slash">/</span> DEEPSEEK</div><div className="topActions"><span className="model">CODESPACE · {accessMode === "always" ? "ALWAYS ALLOWED" : "ASK EACH TIME"}</span><button className="lock memoryTop" onClick={() => openMemoryManager()}>Memory</button><button className="lock profileTop" onClick={openProfileEditor} aria-label="Open chat profile">Profile</button><button className="lock" onClick={() => loadDevices().catch(e => setError(e.message))}>Trusted devices</button>{accessMode === "always" && <button className="lock" onClick={() => decideAccess("revoke")} disabled={accessBusy}>Revoke access</button>}</div></header>
+        <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION</div><div className="topActions"><button className="lock profileTop settingsTop" onClick={openProfileEditor} aria-label="Open profile and settings">Profile &amp; Settings</button></div></header>
         <div className="conversation">
           {recovering && recoveryRunId && <div className="recoveryControl"><button type="button" className="lock" onClick={() => setRecoveryPaused(value => !value)}>{recoveryPaused ? "Resume recovery" : "Pause recovery"}</button><span className="activityNote">Pauses automatic recovery checks and retries.</span></div>}
           {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
@@ -453,7 +484,7 @@ export default function Home() {
             <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
 
-            {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar" aria-label={profileName}>{profileImage ? <img src={profileImage} alt="" /> : profileName.slice(0, 2).toUpperCase()}</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? profileName.toUpperCase() : "HUNTER · DEEPSEEK"}</div><p className="messageText">{renderMessage(m.content)}</p></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
+            {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar" aria-label={profileName}>{profileImage ? <img src={profileImage} alt="" /> : profileName.slice(0, 2).toUpperCase()}</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? profileName.toUpperCase() : "HUNTER"}</div><p className="messageText">{renderMessage(m.content)}</p></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
             {messages.length === 0 && <JobActivity jobs={jobs} stale={stale} />}
             {busy && <Thinking text={activity} />}
             <div ref={endRef} />
@@ -461,16 +492,16 @@ export default function Home() {
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
-          <form className="composer" onSubmit={send}>
-            <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Paste a URL or describe what to investigate…" rows={2}/>
-            <div className="composeFoot"><span>Defensive research · Authorized testing only</span><button disabled={busy || !draft.trim()}>{busy ? "Working…" : "Send ↑"}</button></div>
+          <form className={"composer" + (composerExpanded ? " expanded" : "")} onSubmit={send}>
+            <textarea ref={composerRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter…" rows={1}/>
+            <div className="composeActions">{controllableJob && <button type="button" className="runControl" onClick={toggleLatestJob} disabled={jobControlBusy} aria-label={controllableJob.status === "paused" ? "Continue task" : "Pause task"}>{jobControlBusy ? "…" : controllableJob.status === "paused" ? "▷ Continue" : "Ⅱ Pause"}</button>}<button className="sendButton" disabled={busy || !draft.trim()} aria-label="Send message">{busy ? "…" : "↑"}</button></div>
           </form>
           <p className="disclaimer">AI output can be wrong. Verify findings and test only systems you own or are authorized to assess.</p>
         </div>
       </section>
       {showMemories && !memoryCollapsed && <div className="approvalBackdrop memoryBackdrop" role="presentation" onClick={() => setMemoryCollapsed(true)}><section className="approvalDialog memoryDialog" role="dialog" aria-modal="false" aria-labelledby="memoryTitle" onClick={e => e.stopPropagation()}><div className="memoryHeading"><div><p className="eyebrow">PERSONAL CONTEXT</p><h2 id="memoryTitle">Memory Manager</h2></div><button className="memoryCollapseButton" type="button" onClick={() => setMemoryCollapsed(true)}>Minimize −</button></div><p className="muted">Hunter uses relevant saved context to make future conversations more consistent. Review or remove anything here.</p><label className="memoryToggle"><input type="checkbox" checked={memorySettings.enabled} onChange={e => changeMemorySettings({ enabled: e.target.checked }).catch(err => setError(err.message))}/> Enable memory retrieval</label><label className="memoryToggle"><input type="checkbox" checked={memorySettings.auto_save} onChange={e => changeMemorySettings({ auto_save: e.target.checked }).catch(err => setError(err.message))}/> Automatically save useful context</label><div className="memoryList">{memories.length === 0 ? <p className="muted">No saved memories yet.</p> : memories.map(m => <div className="memoryCard" key={m.id}><div className="memoryMeta"><span>{m.category.toUpperCase()}</span><label><input type="checkbox" checked={m.active} onChange={e => updateMemory(m.id, { active: e.target.checked }).catch(err => setError(err.message))}/> Active</label></div><textarea defaultValue={m.content} key={m.id + m.content} maxLength={1200} onBlur={e => { if (e.target.value.trim() !== m.content) updateMemory(m.id, { content: e.target.value }).catch(err => setError(err.message)); }}/><button className="deleteMemory" onClick={() => deleteMemory(m.id).catch(err => setError(err.message))}>Delete memory</button></div>)}</div><div className="memoryFooter"><button className="decline" onClick={() => { if (window.confirm("Delete every saved memory?")) deleteMemory().catch(err => setError(err.message)); }}>Delete all memories</button><button className="lock" onClick={() => setShowMemories(false)}>Close</button></div></section></div>}
       {showMemories && memoryCollapsed && <section className="memoryDock" aria-label="Collapsed Memory Manager"><span className="memoryDockIcon">◈</span><span>Memory Manager</span><button type="button" className="lock" onClick={() => setMemoryCollapsed(false)} aria-label="Expand memory manager">Expand ↑</button><button type="button" className="lock" onClick={() => setShowMemories(false)} aria-label="Close memory manager">×</button></section>}
-      {showProfile && <div className="approvalBackdrop profileBackdrop" role="presentation" onClick={() => setShowProfile(false)}><section className="approvalDialog profileDialog" role="dialog" aria-modal="true" aria-labelledby="profileTitle" onClick={e => e.stopPropagation()}><p className="eyebrow">CHAT IDENTITY</p><h2 id="profileTitle">Your chat profile</h2><p className="muted">This name and photo appear only beside your messages in chats. They are stored in the private Hunter Supabase workspace and are not shown on public pages.</p><div className="profilePreview"><div className="avatar userAvatar">{profileDraftImage ? <img src={profileDraftImage} alt="" /> : (profileDraftName.trim() || "YOU").slice(0, 2).toUpperCase()}</div><span>{profileDraftName.trim() || "YOU"}</span></div><label className="profileField">Display name<input value={profileDraftName} maxLength={32} onChange={e => setProfileDraftName(e.target.value)} placeholder="Your name" /></label><label className="profileField">Upload profile photo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => chooseProfileImage(e.target.files?.[0])} /><small>JPG, PNG or WebP. Your photo is private to this workspace.</small></label><div className="profileActions"><button className="lock" type="button" onClick={() => { setProfileDraftImage(""); setProfileDraftFile(null); setProfileRemoveAvatar(true); }}>Remove photo</button><button className="lock" type="button" onClick={() => setShowProfile(false)}>Cancel</button><button type="button" onClick={saveChatProfile} disabled={profileSaving}>{profileSaving ? "Saving…" : "Save profile"}</button></div></section></div>}
+      {showProfile && <div className="approvalBackdrop profileBackdrop" role="presentation" onClick={() => setShowProfile(false)}><section className="approvalDialog profileDialog" role="dialog" aria-modal="true" aria-labelledby="profileTitle" onClick={e => e.stopPropagation()}><p className="eyebrow">CHAT IDENTITY</p><h2 id="profileTitle">Your chat profile</h2><p className="muted">This name and photo appear only beside your messages in chats. They are stored in the private Hunter Supabase workspace and are not shown on public pages.</p><div className="profilePreview"><div className="avatar userAvatar">{profileDraftImage ? <img src={profileDraftImage} alt="" /> : (profileDraftName.trim() || "YOU").slice(0, 2).toUpperCase()}</div><span>{profileDraftName.trim() || "YOU"}</span></div><label className="profileField">Display name<input value={profileDraftName} maxLength={32} onChange={e => setProfileDraftName(e.target.value)} placeholder="Your name" /></label><label className="profileField">Upload profile photo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => chooseProfileImage(e.target.files?.[0])} /><small>JPG, PNG or WebP. Your photo is private to this workspace.</small></label><div className="profileActions"><button className="lock" type="button" onClick={() => { setProfileDraftImage(""); setProfileDraftFile(null); setProfileRemoveAvatar(true); }}>Remove photo</button><button className="lock" type="button" onClick={() => setShowProfile(false)}>Cancel</button><button type="button" onClick={saveChatProfile} disabled={profileSaving}>{profileSaving ? "Saving…" : "Save profile"}</button></div><div className="settingsSections"><h3>Workspace settings</h3><button className="settingsRow" type="button" onClick={() => { setShowProfile(false); openMemoryManager(); }}><strong>Memory Manager</strong><span>Review and control saved context</span></button><button className="settingsRow" type="button" onClick={() => { setShowProfile(false); loadDevices().catch(e => setError(e.message)); }}><strong>Trusted devices</strong><span>Review and revoke trusted sign-ins</span></button><div className="settingsRow accessSetting"><div><strong>Codespace access</strong><span>{accessMode === "always" ? "Always allowed" : "Ask each time"}</span></div>{accessMode === "always" ? <button className="decline" type="button" onClick={() => decideAccess("revoke")} disabled={accessBusy}>{accessBusy ? "Updating…" : "Revoke access"}</button> : <span className="settingStatus">Protected</span>}</div></div></section></div>}
       {showDevices && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true"><p className="eyebrow">ACCOUNT SECURITY</p><h2>Trusted devices</h2><p className="muted">These devices can sign in with your workspace password without a new authenticator code until their 30-day trust expires.</p>{deviceList.length === 0 ? <p className="muted">No trusted devices.</p> : deviceList.map(d => <div className="deviceRow" key={d.id}><div><b>{d.label}</b><small>Last used {new Date(d.last_used_at).toLocaleString()}</small></div><button className="decline" onClick={() => revokeDevice(d.id).catch(e => setError(e.message))}>Revoke</button></div>)}<button className="lock" onClick={() => setShowDevices(false)}>Close</button></section></div>}
       {approval && <div className="approvalBackdrop" role="presentation"><section className="approvalDialog" role="dialog" aria-modal="true" aria-labelledby="approvalTitle"><p className="eyebrow">PRIVILEGED RESOURCE REQUEST</p><h2 id="approvalTitle">Allow Codespace access?</h2><p className="muted">Hunter is asking to use your Codespace to run this local audit. Public research does not need this permission.</p><div className="approvalTarget"><b>Target</b><span>targets/{approval.target}</span><b>Instruction</b><span>{approval.instruction}</span></div><div className="approvalButtons"><button onClick={() => decideAccess("allow-once")} disabled={accessBusy}>Allow once</button>{!/^(PREPARE|REPAIR|TRAIN) /.test(approval.instruction) && <button onClick={() => decideAccess("allow-always")} disabled={accessBusy}>Allow always</button>}<button className="decline" onClick={() => decideAccess("decline")} disabled={accessBusy}>Decline</button></div><p className="tiny">Allow once applies only to this job. Allow always persists until you revoke it.</p></section></div>}
     </main>

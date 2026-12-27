@@ -73,7 +73,7 @@ export async function extractAndSaveMemories(conversationId: string, userText: s
       temperature: 0,
       max_tokens: 500,
       messages: [
-        { role: "system", content: "Extract at most 3 durable, useful facts that should improve future conversations. Only include facts clearly stated by the user, not assistant assumptions. Do not save secrets, credentials, API keys, passwords, recovery codes, financial account details, health data, sensitive personal data, or one-time/temporary facts. Prefer project context, stable preferences, and explicit decisions. Return ONLY JSON: {\"memories\":[{\"content\":\"...\",\"category\":\"preference|project|decision|context\",\"importance\":1}]}. Return an empty array if nothing qualifies." },
+        { role: "system", content: "Extract at most 3 concise, durable memory notes from the user's message. Write each as a short, standalone phrase or sentence (ideally 3-12 words, maximum 140 characters), not a paragraph, transcript, explanation, or conversation summary. Preserve the key action, project/entity name, and any essential qualifier. Example: if the user says 'Please audit CapyFi and prepare the findings', save 'Audit CapyFi' rather than a long paraphrase. Never use trailing ellipses or filler such as 'the user said'. Only include facts clearly stated by the user, not assistant assumptions. Do not save secrets, credentials, API keys, passwords, recovery codes, financial account details, health data, sensitive personal data, or one-time/temporary facts. Prefer project context, stable preferences, and explicit decisions. Return ONLY JSON: {\"memories\":[{\"content\":\"...\",\"category\":\"preference|project|decision|context\",\"importance\":1}]}. Return an empty array if nothing qualifies." },
         { role: "user", content: `User: ${userText.slice(0, 4000)}\nAssistant: ${assistantText.slice(0, 1500)}` }
       ]
     }),
@@ -88,7 +88,7 @@ export async function extractAndSaveMemories(conversationId: string, userText: s
     const candidates = Array.isArray(parsed.memories) ? parsed.memories.slice(0, 3) : [];
     for (const item of candidates) {
       if (typeof item?.content !== "string") continue;
-      const content = item.content.trim().slice(0, 1200);
+      const content = item.content.trim().replace(/\s+/g, " ").replace(/\.{2,}$/g, "").slice(0, 140);
       if (content.length < 3 || /(?:password|api[_ -]?key|secret|recovery code|private key|seed phrase|diagnos(?:is|ed)|medical condition|medication|mental health|sexual orientation|sex life|religion|ethnicity|race|political affiliation|home address|passport|national id)/i.test(content)) continue;
       const category = ["preference", "project", "decision", "context"].includes(item.category) ? item.category : "context";
       const importance = Math.max(1, Math.min(5, Number(item.importance) || 3));
