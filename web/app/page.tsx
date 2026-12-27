@@ -476,7 +476,7 @@ export default function Home() {
       <section className="main">
         <header className="topbar"><button className="historyToggle" type="button" onClick={() => setSidebarOpen(v => !v)} aria-label="Toggle chat history" aria-expanded={sidebarOpen}><span/><span/><span/></button><div><span className="statusDot"/> PRIVATE SESSION</div><div className="topActions"><button className="lock profileTop settingsTop" onClick={openProfileEditor} aria-label="Open profile and settings">Profile &amp; Settings</button></div></header>
         <div className="conversation">
-          {recovering && recoveryRunId && <div className="recoveryControl"><button type="button" className="lock" onClick={() => setRecoveryPaused(value => !value)}>{recoveryPaused ? "Resume recovery" : "Pause recovery"}</button><span className="activityNote">{recoveryPaused ? "Automatic recovery is paused. Your saved request is kept." : "Automatic recovery is checking the saved request. Pause it if you want to chat first."}</span></div>}
+
           {messages.length === 0 && jobs.length === 0 ? <div className="welcome">
             <div className="orb"><HunterGhost /></div>
             <h2>What are we hunting?</h2>
