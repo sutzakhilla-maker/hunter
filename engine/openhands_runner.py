@@ -24,10 +24,10 @@ from openhands.tools.preset.default import get_default_agent
 from openhands.workspace import DockerWorkspace
 
 from narrate import describe
+from llm_config import openhands_llm_config
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = os.getenv("OPENHANDS_SERVER_IMAGE", "ghcr.io/openhands/agent-server:latest-python")
-MODEL = os.getenv("OPENHANDS_MODEL", "deepseek/deepseek-v4.1-flash" if os.getenv("INFERAFT_API_KEY") else "deepseek/deepseek-v4-pro")
 EXCLUDES = shutil.ignore_patterns(
     ".git", ".env*", "*.pem", "*.key", "*keypair*.json", ".npmrc",
     ".pypirc", ".netrc", "credentials*", "id_rsa*", "id_ed25519*",
@@ -89,7 +89,8 @@ def _file_map(root: Path):
 
 
 def run_openhands(target: Path, instruction: str, progress=None, job_id: str | None = None) -> str:
-    api_key = os.getenv("INFERAFT_API_KEY") or os.getenv("DEEPSEEK_API_KEY")
+    llm_config = openhands_llm_config()
+    api_key = llm_config["api_key"]
     if not api_key:
         raise RuntimeError("Configure INFERAFT_API_KEY or DEEPSEEK_API_KEY for OpenHands.")
     if not instruction or len(instruction) > 4000:
@@ -116,8 +117,8 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
         platform_name = "linux/arm64" if "arm" in machine or "aarch64" in machine else "linux/amd64"
         llm = LLM(
             usage_id="hunter-openhands",
-            model=MODEL,
-            base_url=os.getenv("OPENHANDS_BASE_URL", os.getenv("HUNTER_LLM_BASE_URL", "https://inferaft.com/v1" if os.getenv("INFERAFT_API_KEY") else "https://api.deepseek.com")),
+            model=llm_config["model"],
+            base_url=llm_config["base_url"],
             api_key=SecretStr(api_key),
         )
         agent = get_default_agent(llm=llm, cli_mode=True)
