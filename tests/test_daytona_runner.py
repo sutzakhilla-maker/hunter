@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from engine.daytona_runner import validate_argv, validate_source_archive
-from engine.daytona_verify import learning_note, replay_final_reproduction
+from engine.daytona_verify import _safe_member, learning_note, replay_final_reproduction
 
 
 class DaytonaRunnerValidationTests(unittest.TestCase):
@@ -43,6 +43,14 @@ class DaytonaRunnerValidationTests(unittest.TestCase):
             self.assertEqual(result["status"], "not_configured")
             saved = json.loads((run / "daytona-evidence.json").read_text())
             self.assertEqual(saved["provider"], "daytona")
+
+    def test_daytona_snapshot_filters_common_credentials(self):
+        for path in (".env.local", ".ssh/id_ed25519", ".aws/credentials",
+                     "secrets/mnemonic.json", "wallet.json", "config/private_key.json",
+                     "certs/client.p12", "terraform.tfstate"):
+            with self.subTest(path=path):
+                self.assertFalse(_safe_member(Path(path)))
+        self.assertTrue(_safe_member(Path("src/program.rs")))
 
     def test_learning_note_is_compact_and_secret_safe(self):
         note = learning_note({
