@@ -30,6 +30,10 @@ const definitions = [
   },
   {
     type: "function",
+    function: { name: "start_openhands_task", description: "Queue an explicit OpenHands coding, debugging, or patch task in the prepared local repository snapshot. Use this for implementation work, not as the default security-audit engine. Requires the user's Codespace job grant.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+  },
+  {
+    type: "function",
     function: { name: "inspect_job_session", description: "Read saved progress and output for a Hunter job by ID.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["job_id"], additionalProperties: false } }
   },
   {
@@ -93,6 +97,7 @@ const catalog = [
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "start_audit", purpose: "Queue a Hunter-native audit in the Codespaces worker for a prepared local target.", boundary: "Requires a Codespace job grant and prepared local snapshot. The worker selects the ecosystem audit engine; live-target interaction is not implicitly authorized." },
+  { name: "start_openhands_task", purpose: "Queue an explicit OpenHands coding or debugging task.", boundary: "Requires a Codespace job grant and prepared local snapshot. Infrastructure secrets are not passed to OpenHands." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
@@ -139,6 +144,33 @@ async function execute(name: string, raw: string, emit: Emit) {
       if (latest[0]?.terminal_response_id === requestId) return { output: latest[0].terminal_response || "" };
     }
     throw new Error("OpenHands terminal command timed out.");
+  }
+
+  if (name === "start_openhands_task") {
+    const target = args.target_name, instruction = args.instruction;
+    if (typeof target !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(target) ||
+        typeof instruction !== "string" || instruction.trim().length < 5 || instruction.length > 500) {
+      throw new Error("Provide a prepared target name and a clear OpenHands task (5–500 characters).");
+    }
+    const access = await memoryDb("hunter_codespace_access", "GET", "?id=eq.1&select=mode");
+    if (access[0]?.mode !== "always") {
+      throw new Error("Codespace access is not persistently enabled. Enable Allow always in the workspace header before starting this task.");
+    }
+    const existing = await memoryDb("hunter_jobs", "GET",
+      "?target_name=eq." + encodeURIComponent(target) + "&status=in.(queued,running,paused,awaiting_approval)&select=id&limit=1");
+    if (existing.length) throw new Error("This target already has an unfinished Hunter job (" + existing[0].id + "). Inspect or control that job instead of starting a duplicate.");
+    const rows = await memoryDb("hunter_jobs", "POST", "", {
+      target_name: target,
+      instruction: "OpenHands: " + instruction.trim(),
+      status: "queued",
+      access_grant_type: "always"
+    });
+    const job = rows[0];
+    if (!job?.id) throw new Error("The OpenHands task could not be added to the Codespace queue.");
+    emit("Queued explicit OpenHands task " + job.id + " for targets/" + target + ".");
+    return { job_id: job.id, target, status: "queued",
+      execution: "The Codespaces worker will launch the isolated OpenHands coding workspace.",
+      authorization: "OpenHands receives the prepared local snapshot; credentials and infrastructure control secrets are excluded." };
   }
 
   if (name === "start_audit") {
