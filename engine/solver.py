@@ -15,8 +15,10 @@ except ImportError:  # the hunt still runs without it
 TYPES = {f"{kind}{bits}": ((0, 2 ** bits - 1) if kind in ("u", "uint")
                            else (-2 ** (bits - 1), 2 ** (bits - 1) - 1))
          for kind in ("u", "i", "uint", "int") for bits in (8, 16, 32, 64, 128, 256)}
-NAME = re.compile(r"[A-Za-z_]\w{0,40}")
-TIMEOUT_MS = 5000
+NAME = re.compile(r"[A-Za-z_]\w{0,79}")
+MAX_VARIABLES, MAX_DEFINITIONS, MAX_ASSUMPTIONS = 32, 64, 64
+MAX_EXPRESSION_CHARS = 4096
+TIMEOUT_MS = 15000
 
 PROMPT = ('If a hypothesis depends on arithmetic (rounding, shares, fees, limits, overflow) also give '
           '"math":{"vars":{"amount":"u64"},"assume":["amount > 0"],"must_hold":"fee * 10000 >= amount", '
