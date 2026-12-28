@@ -97,7 +97,7 @@ const catalog = [
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "start_audit", purpose: "Queue a Hunter-native audit in the Codespaces worker for a prepared local target.", boundary: "Requires a Codespace job grant and prepared local snapshot. The worker selects the ecosystem audit engine; live-target interaction is not implicitly authorized." },
-  { name: "start_openhands_task", purpose: "Queue an explicit OpenHands coding or debugging task.", boundary: "Requires a Codespace job grant and prepared local snapshot. Infrastructure secrets are not passed to OpenHands." },
+  { name: "start_openhands_task", purpose: "Queue an explicit OpenHands coding or debugging task.", boundary: "Requires a Codespace job grant and prepared local snapshot. The agent workspace receives no infrastructure credentials; the trusted supervisor retains only the Supabase session-control access it needs." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
@@ -170,7 +170,7 @@ async function execute(name: string, raw: string, emit: Emit) {
     emit("Queued explicit OpenHands task " + job.id + " for targets/" + target + ".");
     return { job_id: job.id, target, status: "queued",
       execution: "The Codespaces worker will launch the isolated OpenHands coding workspace.",
-      authorization: "OpenHands receives the prepared local snapshot; credentials and infrastructure control secrets are excluded." };
+      authorization: "The OpenHands agent workspace receives the prepared local snapshot without infrastructure credentials. The trusted Codespaces supervisor uses Supabase only to maintain the job session." };
   }
 
   if (name === "start_audit") {
