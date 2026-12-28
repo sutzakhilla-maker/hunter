@@ -31,3 +31,13 @@ Hunter intentionally reasons from an attacker's perspective. Terms such as explo
 - Require owner approval for consequential repair, publication, signing, or deployment actions.
 
 Review reasoning and execution separately. Broad attacker-style reasoning is intentional; actions against real systems remain authorization- and harm-bounded. Do not weaken the target to manufacture a successful reproduction, and do not claim charter-described integrations exist until their code paths and tests verify them.
+\n\n## Operational integration contract
+
+- The chat `start_audit` tool must queue a Hunter-native investigation. The Codespaces worker routes it through `engine/hunt.py`, which selects Solana, EVM, multichain, or general source review.
+- `start_openhands_task` is the explicit OpenHands coding/debugging route. Do not make OpenHands the default audit route or allow it to bypass Hunter's native attack/reproduction/review process.
+- Codespaces is the trusted orchestrator. Daytona is a disposable, on-demand final-reproduction environment only after the local reproducer and independent finding review succeed. It is not the worker host or dependency-download environment.
+- Keep `DAYTONA_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `BLOB_READ_WRITE_TOKEN` out of OpenHands and all simulation sandboxes. Daytona API access stays in the trusted Python audit process.
+- Supabase is the operational source of truth for jobs, approvals, evidence, simulation metadata, reviewer decisions, and fix-verification records. Its evidence lifecycle schema is version `20261228180640`.
+- Neon is learning-only: experiment outcomes and reusable skill metadata. It must not dispatch work, grant authorization, or decide live-testing permissions. A finding or Daytona replay is learning evidence, not automatic skill promotion.
+- Vercel Blob stores private run artifacts. Never fabricate a Blob pathname when an upload did not return one.
+- Keep evidence verdicts distinct: a local reproduction, a Daytona replay, an independent finding review, and a fix verification are separate facts. A Daytona exit code alone is not a vulnerability verdict. A generated patch is not a verified fix until the unchanged reproducer, regressions, patch-scope check, and independent fix review all pass.
