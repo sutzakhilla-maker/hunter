@@ -86,6 +86,21 @@ class WarRoom:
         self.timeline.append({"event": "finding_added", "finding_id": finding.finding_id,
                               "room": Room.ATTACK.value})
 
+    def update_finding(self, finding_id: str, *, title: str, hypothesis: str,
+                       reproduced: bool, severity: str, status: str,
+                       evidence: list[dict[str, Any]] | None = None) -> Finding:
+        finding = self.findings[finding_id]
+        finding.title = title
+        finding.hypothesis = hypothesis
+        finding.reproduced = reproduced
+        finding.severity = severity
+        finding.status = status
+        if evidence:
+            finding.evidence.extend(evidence)
+        self.timeline.append({"event": "finding_updated", "finding_id": finding_id,
+                              "status": status, "reproduced": reproduced})
+        return finding
+
     def finding_decision(self, finding_id: str, status: ReviewStatus, notes: str) -> Finding:
         """Record the independent review of an attack-room finding."""
         finding = self.findings[finding_id]
