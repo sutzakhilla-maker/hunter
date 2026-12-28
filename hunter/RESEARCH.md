@@ -5,6 +5,9 @@ The network is on here and off during tests. This phase cannot run transactions.
 - Before a hunt: the protocol type (lending, AMM, launchpad, vault) and its libraries.
 - When the lenses run dry or a hypothesis stalls.
 
+## Documentation retrieval
+For a documentation request, search for the official developer portal, API reference, SDK guide, OpenAPI/Swagger schema, versioned release notes, and code examples. Read the relevant pages rather than relying on search snippets. Follow documentation links first, compare versions, and preserve the exact source URL and version/date. For GitHub repositories, inspect README and SECURITY files, docs/reference/spec/API folders, schema files, manifests, and relevant source. State when retrieval was clipped or incomplete.
+
 ## Sources, best first
 Official docs, library changelogs and advisories, published audit reports, post-mortems, hackathon and contest writeups that are public.
 

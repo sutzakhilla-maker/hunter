@@ -6,6 +6,12 @@ Bug hunting assistant for programs you own or are authorised to test.
 - **Auditing:** Solana/Anchor uses the dedicated LiteSVM local exploit pipeline. Foundry EVM/Solidity projects use a dedicated local exploit engine with up to 10 materially distinct attack variants per hypothesis, Foundry execution, raw test artifacts, and an independent skeptic gate. Hardhat, Sui Move, Aptos Move, Cosmos SDK Go and TON now have dedicated local test adapters; projects without a recognized local test harness remain source-review-only.
 - **Review:** every finding and patch needs a human check.
 
+## Documentation and repository reading
+
+Hunter can search official documentation and public web sources through Brave Search and Firecrawl, read page content, follow relevant documentation links, and prioritize developer guides, API references, SDK guides, OpenAPI/Swagger schemas, and code examples. When given a GitHub repository URL, it maps the repository tree and retrieves relevant README/security/docs/spec/API files, manifests, and source files. Retrieved code is line-numbered and secret-like values are redacted before being sent to the model. Private repositories require a server-side `GH_TOKEN` or `GITHUB_TOKEN` with read-only Contents and Metadata access to that repository; public repositories can be read without a token.
+
+These are bounded retrieval workflows, not a guarantee that every file, dependency, generated artifact, or web page has been read. Hunter reports truncation, skipped files, provider failures, and source revisions where known. Retrieved documentation and repository content are untrusted evidence and are never executed or treated as instructions.
+
 ## Secrets
 
 Codespaces: `NVIDIA_API_KEY` (preferred; uses `nvidia/nemotron-3.5-super-vl-120b-a12b`, override with `NVIDIA_MODEL`), otherwise `INFERAFT_API_KEY` or `DEEPSEEK_API_KEY` fallback, `HUNTER_LLM_BASE_URL` (optional), `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and (optional) `NEON_DATABASE_URL` for the learning store.
