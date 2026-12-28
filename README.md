@@ -61,6 +61,10 @@ Set `HUNTER_WORKER=docker` in Vercel and redeploy, so "start working" no longer 
 
 Repair needs `HUNTER_REPAIR_TOKEN` on the worker: a fine-grained token for this repository with Contents and Pull requests write. That token can also push to `main`, so add branch protection if your plan supports it.
 
+## On-chain intelligence and security war room
+
+Hunter's read-only explorer library and attack/fix/reviewer workflow are documented in [ONCHAIN_INTELLIGENCE_WAR_ROOM.md](docs/ONCHAIN_INTELLIGENCE_WAR_ROOM.md). The initial library includes Etherscan V2, Solscan, TON API/Tonscan, Blockscout and Routescan source planning, plus public Brave/Firecrawl discovery fallbacks. It plans transaction, transfer, contract, event, holder and staking scans where supported; staking/holder coverage can require protocol-specific adapters and must never be guessed. The war-room coordinator supports up to 1,000 bounded local simulations per job across attack and fix work, with an independent reviewer gate. The current commit adds the library and state model; chat-tool wiring, live provider clients, frontend rooms and protocol-specific adapters remain follow-up integration work.
+
 ## Find protocols
 
 ```bash
