@@ -15,7 +15,7 @@ from sandbox import docker
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
-MAX_CALLS = max(20, min(120, int(os.getenv("MAX_CALLS", "80"))))
+MAX_CALLS = max(20, min(240, int(os.getenv("MAX_CALLS", "120"))))
 calls = 0
 
 
@@ -122,15 +122,20 @@ def main():
                           "account/asset relationship, or multi-transaction sequence), not a cosmetic rewrite. "
                           "If the previous attempt failed to compile or set up, repair that harness first.\n"
                           f"Previous test:\n{previous_test}\nPrevious output:\n{previous_output[-5000:]}\nSource:\n{source}")
-                test_code = call(system, prompt).get("test", "")
+                try:
+                    test_code = call(system, prompt).get("test", "")
+                except RuntimeError as exc:
+                    output, exit_code, status = str(exc), 125, "BUDGET_EXHAUSTED"
+                    break
                 if not test_code.strip():
                     output, exit_code = "Model returned an empty test.", 1
                     continue
                 safe_write(work, test_rel, test_code)
                 exit_code, output = docker(work, f"forge test --match-path {test_rel} -vvvv", network=False, timeout=1800)
-                sanity_ok = "testSanity" in output and ("[PASS]" in output or "passed" in output.lower())
+                lines = output.splitlines()
+                sanity_ok = any("testSanity" in line and "[PASS]" in line for line in lines)
                 invariant_marker = "HUNTER_INVARIANT_BROKEN" in output
-                exploit_failed = "testExploitInvariant" in output and ("[FAIL]" in output or "failed" in output.lower())
+                exploit_failed = any("testExploitInvariant" in line and "[FAIL" in line for line in lines)
                 if sanity_ok and invariant_marker and exploit_failed:
                     status = "REPRODUCED"
                     break
@@ -145,7 +150,7 @@ def main():
             if status == "REPRODUCED":
                 final_status = status
                 break
-            if status == "HARNESS_FAILURE":
+            if status in {"HARNESS_FAILURE", "BUDGET_EXHAUSTED"}:
                 final_status = status
                 break
             final_status = "NOT_REPRODUCED"
