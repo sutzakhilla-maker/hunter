@@ -1,16 +1,17 @@
-# Thinking outside the checklist
-Run every lens on every value-moving instruction. Produce at least 3 ideas per lens before judging any.
+# Adversarial creativity: no fixed attack ceiling
 
-1. Broken assumption: what did the developer silently believe? (account is fresh, amount > 0, called once, same mint)
-2. Substitution: replace each account with another of the right type but wrong meaning.
-3. Sequence: repeat, skip, reorder, or combine instructions in one transaction. Close then recreate.
-4. Extremes: 0, 1, max, rounding direction, first depositor, last withdrawer, empty pool.
-5. Time: before start, at the exact boundary, after end, stale price.
-6. Composition: what if another program calls this, or a token has transfer fees or hooks?
-7. Disagreement: where do two instructions calculate the same thing differently?
-8. Backwards: start at each place funds leave and ask what conditions really guard it.
-9. Chaining: can two harmless quirks together break an invariant?
-10. Analogy: take a past bug from another protocol and ask what its equivalent is here.
+Use these lenses as inspiration, not as a mandatory or exhaustive checklist. Choose the ones that fit, combine them, and invent new ones.
 
-# New methods
-When the lenses run dry, invent one. Name it, state what it looks for, try it. If it finds a confirmed bug or rules out a risk, save it to lessons. Novel ideas still need the same proof.
+- Broken assumptions: what does the implementation assume about identity, freshness, ordering, uniqueness, amount, caller, state, or timing?
+- Missing or partial controls: is a check absent, applied only on one entrypoint, skipped in an alternate branch, or inconsistent across components?
+- Control manipulation: can an attacker influence the state, configuration, dependency, role, proof, oracle, validator set, or upgrade path that a control relies on?
+- Substitution and confusion: can valid-looking but semantically wrong accounts, tokens, contracts, signers, proofs, or messages be substituted?
+- Sequence and composition: can calls be repeated, reordered, nested, combined, split across transactions, or chained with another weakness?
+- State and lifecycle: what happens during initialization, migration, pause/unpause, upgrade, close/recreate, emergency recovery, or partial failure?
+- Boundaries and arithmetic: zero, one, maximum, overflow, precision, rounding, empty state, first/last participant, stale values, and boundary timestamps.
+- Cross-system trust: what if a bridge, relayer, validator, oracle, token hook, callback, external contract, indexer, or off-chain service disagrees or fails?
+- Adversarial economics: can incentives, accounting, liquidity, fees, ordering, or repeated operations produce an unintended gain?
+- Backwards reasoning: start at every value outflow or authority change and trace all conditions that truly protect it.
+- Novel method: invent and name a new lens whenever the current ones are insufficient.
+
+Do not force three ideas per lens or mechanically run every lens. Spend effort where source, architecture, and evidence make an attack plausible. A successful idea must still be reproduced against a faithful target implementation. Failed ideas should update the threat model rather than become fabricated findings.
