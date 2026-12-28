@@ -21,7 +21,7 @@ except ImportError:  # Executed as a script from engine/ by the Codespaces worke
 
 SENSITIVE_PARTS = {
     ".git", ".npmrc", ".netrc", ".pypirc", ".ssh", ".aws", ".azure",
-    ".kube", ".docker", ".terraform", ".secrets", "secrets", "credentials",
+    ".kube", ".docker", ".terraform", ".secrets", "secrets", "credentials", "gcloud", "gh", "gcloud", "gh",
     "wallets", ".git-credentials", "id_rsa", "id_ed25519", "id_ecdsa",
     "id_dsa", "wallet.json", "terraform.tfstate", "terraform.tfstate.backup",
 }
