@@ -181,7 +181,7 @@ def main():
                             "cross-instruction sequences, timing, configuration/state manipulation, dependency "
                             "interactions, and boundary values. Never remove target defenses merely to force success; "
                             "if the hypothesis requires changing a control, show the attacker-reachable mechanism. "
-                            "If output shows a compile or setup failure, repair the harness instead.\nSource:\n{source}\n"
+                            f"If output shows a compile or setup failure, repair the harness instead.\nSource:\n{source}\n"
                             f"Previous test:\n{prior_test}\nPrevious output:\n{prior_output[-6000:]}")["test"]
                 for name, text in original.items():
                     safe_write(work, name, text)
