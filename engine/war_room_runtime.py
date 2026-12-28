@@ -110,16 +110,28 @@ def collect_followups(room: WarRoom, run_dir: str | Path, job_id: str | None,
         return collected
     _last_followup_poll = now
     try:
-        from .job_messages import poll_job_messages
+        from .job_messages import acknowledge_job_messages, poll_job_messages
     except ImportError:
         try:
-            from job_messages import poll_job_messages
+            from job_messages import acknowledge_job_messages, poll_job_messages
         except ImportError:
             return collected
     messages = poll_job_messages(job_id)
     if messages:
+        seen = {event.get("message_id") for event in room.timeline if event.get("event") == "operator_followup"}
+        acknowledge = []
+        changed = False
         for message in messages:
-            room.operator_followup(message)
-            collected.append(message)
-        save_room(room, run_dir)
+            message_id, content = message.get("id"), str(message.get("content") or "")
+            if not message_id:
+                continue
+            acknowledge.append(message_id)
+            if message_id in seen:
+                continue
+            room.operator_followup(message_id, content)
+            collected.append(content)
+            changed = True
+        if changed:
+            save_room(room, run_dir)
+        acknowledge_job_messages(acknowledge)
     return collected
