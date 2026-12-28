@@ -193,7 +193,7 @@ def main():
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
             followup_text = "\n".join(followup_instructions) or "(none)"
             verdict=second_opinion(call,"Independently challenge this local exploit. Verify it uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control changed, uses no privileged impersonation, includes a valid control scenario, and measures the claimed state/value impact. Reject manufactured success from weakened target logic. Return verdict CONFIRMED, REJECTED or NEEDS WORK with reason.",
-              f"Hypothesis: {json.dumps(h)}\nTest:\n{previous}\nOutput:\n{previous_log[-7000:]}")
+              f"Operator follow-up instructions: {followup_text}\nHypothesis: {json.dumps(h)}\nTest:\n{previous}\nOutput:\n{previous_log[-7000:]}")
             reviewer=f"{verdict.get('verdict')} independent={verdict.get('independent',False)}: {verdict.get('reason','')}"
             if verdict.get("verdict")!="CONFIRMED" or not verdict.get("independent",False): final="NEEDS_INDEPENDENT_VERIFICATION"
         finding_review = None
