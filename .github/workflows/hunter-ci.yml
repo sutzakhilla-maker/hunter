@@ -16,6 +16,7 @@ jobs:
           python-version: "3.12"
       - run: python -m compileall -q engine
       - run: python -m unittest discover -s tests -v
+      - run: python -m unittest engine.test_learning_core -v
   web-build:
     runs-on: ubuntu-latest
     steps:
