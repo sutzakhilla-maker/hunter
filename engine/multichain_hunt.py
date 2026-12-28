@@ -141,7 +141,7 @@ def main():
         records=[]; previous=""; previous_log=""; final="NOT_REPRODUCED"
         for v in range(1,MAX_VARIANTS+1):
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
-            followup_text = "\n".join(followup_instructions) or "(none)"
+            followup_text = ("\n".join(followup_instructions)[-12000:] or "(none)")
             status="HARNESS_FAILURE"; test_code=""; output=""; exit_code=1
             for repair in range(1,4):
                 prompt=(f"{cfg['prompt']} Return JSON {{\"test\":\"complete source\"}}. "
@@ -191,7 +191,7 @@ def main():
         verdict = {}
         if final=="REPRODUCED":
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
-            followup_text = "\n".join(followup_instructions) or "(none)"
+            followup_text = ("\n".join(followup_instructions)[-12000:] or "(none)")
             verdict=second_opinion(call,"Independently challenge this local exploit. Verify it uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control changed, uses no privileged impersonation, includes a valid control scenario, and measures the claimed state/value impact. Reject manufactured success from weakened target logic. Return verdict CONFIRMED, REJECTED or NEEDS WORK with reason.",
               f"Operator follow-up instructions: {followup_text}\nHypothesis: {json.dumps(h)}\nTest:\n{previous}\nOutput:\n{previous_log[-7000:]}")
             reviewer=f"{verdict.get('verdict')} independent={verdict.get('independent',False)}: {verdict.get('reason','')}"
