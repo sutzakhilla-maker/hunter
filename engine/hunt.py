@@ -181,7 +181,7 @@ def main():
         previous_variant_test, previous_variant_output = "", ""
         for variant in range(1, MAX_ATTACK_VARIANTS + 1):
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
-            followup_text = "\n".join(followup_instructions) or "(none)"
+            followup_text = ("\n".join(followup_instructions)[-12000:] or "(none)")
             variant_test, variant_output = "", ""
             variant_status = "harness failure"
             for repair_attempt in range(1, 4):
@@ -242,7 +242,7 @@ def main():
         )
         if status == "reproduced":
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
-            followup_text = "\n".join(followup_instructions) or "(none)"
+            followup_text = ("\n".join(followup_instructions)[-12000:] or "(none)")
             progress("Found something worth checking. Getting a second review...")
             check = second_opinion(call, docs("SKEPTIC.md", "SAFETY.md"),
                          f"Operator follow-up instructions: {followup_text}\nClaim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
