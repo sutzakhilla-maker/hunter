@@ -67,7 +67,7 @@ Hunter's read-only explorer library and attack/fix/reviewer workflow are documen
 
 ## Daytona war-room simulations
 
-The optional Daytona bridge runs isolated local simulations from the existing Codespaces/OpenHands worker. Set `DAYTONA_API_KEY` as a Codespaces secret to enable it; the host creates disposable sandboxes with outbound network blocked and returns test output to OpenHands. It uses the existing private Blob store for artifact persistence when `BLOB_READ_WRITE_TOKEN` is configured. `HUNTER_DAYTONA_IMAGE` may point to a prebuilt image containing offline compilers/test dependencies. Without the Daytona key, the current OpenHands Docker workspace remains the execution path. See [the war-room guide](docs/ONCHAIN_INTELLIGENCE_WAR_ROOM.md).
+The optional Daytona adapter is controlled directly by Hunter's trusted Codespaces worker, independently of OpenHands. OpenHands is a coding executor only; it cannot launch Daytona or consume Daytona output as its own approval. Hunter must prepare a sanitized source snapshot and bounded test plan, dispatch the run, collect exit status/stdout/stderr/artifacts, independently evaluate the evidence, and only then report whether a vulnerability was reproduced or a fix was verified. A missing run, missing output, timeout, or inconclusive assertion is **not verified**. Set `DAYTONA_API_KEY` as a Codespaces secret. The Daytona SDK is installed in the worker requirements, not the OpenHands environment. The sandbox has outbound networking blocked. `HUNTER_DAYTONA_IMAGE` may point to a prebuilt image containing offline compilers/test dependencies. See [the war-room guide](docs/ONCHAIN_INTELLIGENCE_WAR_ROOM.md).
 
 ## Find protocols
 
