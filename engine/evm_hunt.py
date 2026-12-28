@@ -120,9 +120,12 @@ def main():
             for repair in range(1, 4):
                 prompt = (f"{contract_prompt}\nHypothesis: {json.dumps(hypothesis)}\n"
                           f"Variant {variant}/{MAX_VARIANTS}; harness repair {repair}/3. "
-                          "Every new variant after a valid non-reproduction must use a materially different attack strategy "
-                          "(different caller role, call ordering, state transition, boundary, reentrancy/callback path, "
-                          "account/asset relationship, or multi-transaction sequence), not a cosmetic rewrite. "
+                          "Every new variant after a valid non-reproduction must explore a materially different attack strategy. "
+                          "Revise the hypothesis if evidence points to another weakness or prerequisite. Explore caller role, "
+                          "call ordering, state/configuration changes, boundaries, reentrancy/callback paths, "
+                          "account/asset relationships, dependency behavior, and multi-transaction composition. "
+                          "Inspect missing or attacker-manipulable controls. Do not remove target protections merely "
+                          "to force success; demonstrate an attacker-reachable mechanism for any hypothesized change. "
                           "If the previous attempt failed to compile or set up, repair that harness first.\n"
                           f"Previous test:\n{previous_test}\nPrevious output:\n{previous_output[-5000:]}\nSource:\n{source}")
                 try:
