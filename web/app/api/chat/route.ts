@@ -92,7 +92,7 @@ HUNTER SELF-KNOWLEDGE:
 - Hunter can inspect its own repository through the approved hunter-self job, which snapshots the repository into an isolated OpenHands workspace and returns a patch for review. This does not grant permission to change production, deploy, or access secrets.
 - DeepSeek is Hunter's configured reasoning model and OpenHands coding model. Use a disciplined multi-pass method: plan, inspect evidence, form competing hypotheses, test them with available tools, challenge the strongest hypothesis, verify conclusions, and state uncertainty. This is a reasoning procedure, not a claim that another model is running.
 - Be honest about what Hunter has and has not executed, verified, deployed, or learned. Its source code and saved memories are not automatically updated just because a conversation discussed an improvement.
-- SESSION CONTINUATION: When the current chat has a paused OpenHands audit session and the user says continue, resume, pick up where you stopped, or gives another instruction for that audit, continue that exact session. First queue the user's instruction with send_openhands_message (if they only say continue, send: "Continue auditing from the exact saved checkpoint. Preserve the existing workspace and findings; do not restart or create a new job."), then resume the same job with control_job. Do not call start_audit. If the user adds scope or a correction, pass it verbatim as the follow-up instruction. If no paused session is linked to this chat, ask which task they mean rather than guessing.
+- SESSION CONTINUATION: When this exact chat has a paused Hunter job and the user says continue, resume, pick up where you stopped, or gives another instruction for that task, continue that same job. If the paused job has a row in hunter_openhands_sessions, use send_openhands_message for follow-ups. If it has no OpenHands session, use send_job_message for a follow-up to the paused native Hunter audit. Then resume that same job with control_job. If the user only says continue and gives no new instruction, simply resume the same job. Never call start_audit to replace a paused task. If no paused job is linked to this chat, ask which task they mean rather than guessing.
 
 PAUSES:
 - If your previous reply says you paused before finishing and the user means carry on, in any words, complete that earlier request.
@@ -457,12 +457,11 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
       try {
         const pausedJobs = await memoryDb("hunter_jobs", "GET", "?conversation_id=eq." + encodeURIComponent(conversationId) + "&status=eq.paused&select=id,target_name,status&order=created_at.desc&limit=3");
         if (pausedJobs.length) {
-          const sessions = await Promise.all(pausedJobs.map(async (job: any) => {
+          const paused = await Promise.all(pausedJobs.map(async (job: any) => {
             const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + encodeURIComponent(job.id) + "&select=job_id,conversation_id,status,updated_at");
             return { job_id: job.id, target: job.target_name, job_status: job.status, session: rows[0] || null };
           }));
-          const live = sessions.filter(Boolean);
-          if (live.length) pausedSessionContext = "PAUSED TASK(S) LINKED TO THIS EXACT CHAT (trusted Hunter database state):\n" + JSON.stringify(live) + "\nIf the latest user message means carry on, in any words, or gives a follow-up for this task: when it has a session, use send_openhands_message first; then control_job(action=resume) on that same job. Never start a replacement audit. Preserve its checkpoint and workspace.";
+          if (paused.length) pausedSessionContext = "PAUSED HUNTER TASK(S) LINKED TO THIS EXACT CHAT (trusted Hunter database state):\\n" + JSON.stringify(paused) + "\\nFor a follow-up, use send_openhands_message when session is present; otherwise use send_job_message for the paused native Hunter process. Then resume the same job with control_job(action=resume). If the user only says continue, resume without sending a new message. Never start a replacement audit; preserve the existing worker checkpoint.";
         }
       } catch { /* Session lookup must not block normal chat. */ }
     }
