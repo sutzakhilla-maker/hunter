@@ -83,7 +83,8 @@ def main():
         "real funds, external networks, or privileged attacker impersonation. Generate concrete, executable Foundry tests "
         "against contracts in the supplied source. Distinguish attacker-reachable bugs from owner/admin-only actions. "
         "Return JSON only. Do not claim execution; the runner determines outcomes.\n\n"
-        + (ROOT / "hunter" / "ADVERSARIAL_REASONING.md").read_text()\n        + "\n\n" + (ROOT / "hunter" / "LEGAL_BOUNTY_RESEARCH.md").read_text()
+        + (ROOT / "hunter" / "ADVERSARIAL_REASONING.md").read_text()
+        + "\n\n" + (ROOT / "hunter" / "LEGAL_BOUNTY_RESEARCH.md").read_text()
     )
     from learning_hooks import context as learning_context, record as record_learning
     prior_learning = learning_context(instruction + " EVM Solidity Foundry", limit=6)
