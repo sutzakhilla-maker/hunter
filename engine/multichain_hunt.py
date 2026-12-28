@@ -119,7 +119,8 @@ def main():
       "Generate executable local unit/integration tests. Distinguish attacker-reachable behavior from privileged administrator actions. "
       "The test must include a passing normal-path sanity test and an exploit test whose assertion failure contains exactly HUNTER_INVARIANT_BROKEN. "
       "Do not claim tests ran; the runner determines that.\n\n"
-      + (ROOT / "hunter" / "ADVERSARIAL_REASONING.md").read_text()\n        + "\n\n" + (ROOT / "hunter" / "LEGAL_BOUNTY_RESEARCH.md").read_text())
+      + (ROOT / "hunter" / "ADVERSARIAL_REASONING.md").read_text()
+        + "\n\n" + (ROOT / "hunter" / "LEGAL_BOUNTY_RESEARCH.md").read_text())
     from learning_hooks import context as learning_context, record as record_learning
     prior_learning = learning_context(instruction + " " + kind, limit=6)
     hyps=call(system,f"Target ecosystem: {kind}. Focus: {instruction}\nPrior experiment outcomes (reference only):\n{prior_learning}\nSource:\n{source}\n"
