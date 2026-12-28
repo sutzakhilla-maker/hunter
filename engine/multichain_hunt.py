@@ -201,9 +201,10 @@ def main():
             status=final, evidence=[{"stage": "independent_review", "notes": reviewer}],
             review_status=finding_review, review_notes=reviewer,
         )
+        from daytona_verify import learning_note
         daytona_replay = None
         if final == "REPRODUCED":
-            from daytona_verify import learning_note, replay_final_reproduction
+            from daytona_verify import replay_final_reproduction
             if not (os.getenv("DAYTONA_API_KEY") and os.getenv("HUNTER_DAYTONA_IMAGE")):
                 daytona_replay = replay_final_reproduction(
                     work, ["bash", "-lc", cfg["test"]],
