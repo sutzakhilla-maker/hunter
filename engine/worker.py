@@ -413,6 +413,12 @@ if __name__ == "__main__":
     if not any(os.getenv(k) for k in ("NVIDIA_API_KEY","INFERAFT_API_KEY","DEEPSEEK_API_KEY")):
         missing.append("NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY")
     if missing: raise SystemExit("Missing secrets: "+", ".join(missing))
+    daytona_ready = bool(os.getenv("DAYTONA_API_KEY") and os.getenv("HUNTER_DAYTONA_IMAGE"))
+    neon_ready = bool(os.getenv("NEON_DATABASE_URL"))
+    blob_ready = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
+    print("Integrations: Supabase=ready; Daytona=" + ("ready" if daytona_ready else "not configured (final replay will be recorded as not_configured)") +
+          "; Neon=" + ("remote learning enabled" if neon_ready else "local SQLite/Blob fallback") +
+          "; private Blob=" + ("enabled" if blob_ready else "not configured") + ".")
     print("Worker waiting for approved jobs. Ctrl+C to stop.")
     while True:
         try:
