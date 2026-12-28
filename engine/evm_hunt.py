@@ -82,7 +82,8 @@ def main():
         "Only investigate the supplied disposable local snapshot. Never use RPC endpoints, mainnet/fork URLs, real keys, "
         "real funds, external networks, or privileged attacker impersonation. Generate concrete, executable Foundry tests "
         "against contracts in the supplied source. Distinguish attacker-reachable bugs from owner/admin-only actions. "
-        "Return JSON only. Do not claim execution; the runner determines outcomes."
+        "Return JSON only. Do not claim execution; the runner determines outcomes.\n\n"
+        + (ROOT / "hunter" / "ADVERSARIAL_REASONING.md").read_text()
     )
     from learning_hooks import context as learning_context, record as record_learning
     prior_learning = learning_context(instruction + " EVM Solidity Foundry", limit=6)
