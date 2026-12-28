@@ -34,7 +34,9 @@ def _safe_member(path: Path) -> bool:
     parts = [part.lower() for part in path.parts]
     name = path.name.lower()
     if any(part in SENSITIVE_PARTS or part.startswith(".env")
-           or part.startswith("credentials") or "keypair" in part for part in parts):
+           or part.startswith("credentials") or "keypair" in part
+           or "private_key" in part or "mnemonic" in part
+           or ( "wallet" in part and part.endswith(".json")) for part in parts):
         return False
     if name in SENSITIVE_PARTS or name in {"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "wallet.json"}:
         return False
