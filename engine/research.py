@@ -157,10 +157,12 @@ def prepare(repo_url, name):
     except (OSError, ValueError) as exc:
         print("Could not save this approval for other Codespaces:", exc)
     if not any(is_anchor(m) for m in target.glob("programs/*/Cargo.toml")):
-        if (target / "foundry.toml").is_file():
-            print("Foundry project detected. Hunter can run deep local EVM exploit tests.")
+        from multichain_hunt import detect
+        ecosystem = "EVM/Foundry" if (target / "foundry.toml").is_file() else detect(target)
+        if ecosystem:
+            print(f"{ecosystem} project detected. Hunter will route it to its local exploit-test adapter.")
         else:
-            print("No Anchor or Foundry adapter detected. This target currently receives source-only review.")
+            print("No local execution adapter detected. This target currently receives source-only review.")
     print("Next: docker build -t hunter-sandbox engine")
     print(f"Then: python3 engine/hunt.py {rel} \"Audit value-moving instructions and authority checks.\"")
 
