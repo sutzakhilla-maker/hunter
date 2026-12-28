@@ -7,7 +7,17 @@ import os
 from pathlib import Path
 
 SUFFIXES = {".md", ".log", ".rs", ".sol", ".test"}
-MAX_BYTES, MAX_FILES = 2_000_000, 300
+def _bounded_limit(name, default, ceiling):
+    try:
+        requested = int(os.getenv(name, str(default)))
+    except ValueError:
+        requested = default
+    return max(1, min(requested, ceiling))
+
+
+# Generous defaults; operators can tune these without code changes.
+MAX_BYTES = _bounded_limit("HUNTER_ARTIFACT_MAX_BYTES", 25000000, 100000000)
+MAX_FILES = _bounded_limit("HUNTER_ARTIFACT_MAX_FILES", 2000, 10000)
 
 
 def run_files(run):
