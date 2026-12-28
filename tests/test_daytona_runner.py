@@ -1,10 +1,13 @@
 import io
+import json
+import os
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 
 from engine.daytona_runner import validate_argv, validate_source_archive
+from engine.daytona_verify import replay_final_reproduction
 
 
 class DaytonaRunnerValidationTests(unittest.TestCase):
@@ -22,6 +25,24 @@ class DaytonaRunnerValidationTests(unittest.TestCase):
                 info.linkname = "/etc/passwd"
                 archive.addfile(info)
         return Path(tmp.name)
+
+    def test_daytona_replay_records_not_configured_without_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            work.mkdir()
+            run = root / "run"
+            previous = os.environ.pop("DAYTONA_API_KEY", None)
+            try:
+                result = replay_final_reproduction(
+                    work, ["pytest", "-q"], job_id="test-job", run_dir=run
+                )
+            finally:
+                if previous is not None:
+                    os.environ["DAYTONA_API_KEY"] = previous
+            self.assertEqual(result["status"], "not_configured")
+            saved = json.loads((run / "daytona-evidence.json").read_text())
+            self.assertEqual(saved["provider"], "daytona")
 
     def test_accepts_local_test_argv(self):
         self.assertEqual(validate_argv(["pytest", "-q"]), ["pytest", "-q"])
