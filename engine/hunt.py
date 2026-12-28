@@ -415,6 +415,12 @@ def main():
             print("Learning memory unavailable; audit continues:", exc)
         (run / "report.md").write_text("\n".join(report))
 
+    followup_count_before_finish = len(followup_instructions)
+    followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+    late_followups = followup_instructions[followup_count_before_finish:]
+    if late_followups:
+        report.append("Operator follow-up received after the final test checkpoint; not executed in this run: " +
+                      json.dumps(late_followups, ensure_ascii=False))
     progress("Writing up the results...")
     final_report = "\n".join(report + ([] if hyps else ["\nNo hypotheses."]))
     report_file = run / "report.md"
