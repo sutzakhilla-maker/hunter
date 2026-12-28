@@ -13,7 +13,7 @@ from reviewer import second_opinion
 from sandbox import docker
 
 ROOT = Path(__file__).resolve().parent.parent
-MAX_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
+MAX_VARIANTS = max(1, min(64, int(os.getenv("MAX_ATTACK_VARIANTS", "24"))))
 MAX_CALLS = max(30, min(240, int(os.getenv("MAX_CALLS", "150"))))
 calls = 0
 
@@ -134,9 +134,12 @@ def main():
             for repair in range(1,4):
                 prompt=(f"{cfg['prompt']} Return JSON {{\"test\":\"complete source\"}}. "
                   f"Target ecosystem {kind}; hypothesis {json.dumps(h)}; variant {v}/{MAX_VARIANTS}; repair {repair}/3. "
-                  "Each new variant after a valid non-reproduction must materially change attacker role, call order, state transition, "
-                  "boundary, asset/account relationship or multi-transaction sequence. Use only attacker-accessible permissions. "
-                  "Include a sanity test and an exploit invariant assertion with HUNTER_INVARIANT_BROKEN in its failure message. "
+                  "Each new variant after a valid non-reproduction must explore a materially different attacker path; revise the hypothesis "
+                  "when evidence suggests a different weakness. Vary attacker role, call order, state transition, boundary, "
+                  "asset/account relationship, configuration, dependencies, and multi-transaction sequence. Inspect actual "
+                  "controls, including absent or attacker-manipulable controls. Preserve unrelated target logic; never weaken "
+                  "it merely to force success. Use only attacker-accessible permissions. Include a sanity test, a representative "
+                  "invalid-action control test where applicable, and an exploit invariant assertion with HUNTER_INVARIANT_BROKEN. "
                   f"Previous test:\n{previous}\nPrevious output:\n{previous_log[-5000:]}\nSource:\n{source}")
                 try: test_code=call(system,prompt).get("test","")
                 except RuntimeError as exc:
