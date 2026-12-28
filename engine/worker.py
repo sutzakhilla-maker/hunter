@@ -416,9 +416,10 @@ if __name__ == "__main__":
     daytona_ready = bool(os.getenv("DAYTONA_API_KEY") and os.getenv("HUNTER_DAYTONA_IMAGE"))
     neon_ready = bool(os.getenv("NEON_DATABASE_URL"))
     blob_ready = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
-    print("Integrations: Supabase=ready; Daytona=" + ("ready" if daytona_ready else "not configured (final replay will be recorded as not_configured)") +
-          "; Neon=" + ("remote learning enabled" if neon_ready else "local SQLite/Blob fallback") +
-          "; private Blob=" + ("enabled" if blob_ready else "not configured") + ".")
+    print("Integrations: Supabase=" + ("configured" if os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_ROLE_KEY") else "missing") +
+          "; Daytona=" + ("configured" if daytona_ready else "not configured (final replay will be recorded as not_configured)") +
+          "; Neon=" + ("connection string configured" if neon_ready else "local SQLite/Blob fallback") +
+          "; private Blob=" + ("token configured" if blob_ready else "not configured") + ".")
     print("Worker waiting for approved jobs. Ctrl+C to stop.")
     while True:
         try:
