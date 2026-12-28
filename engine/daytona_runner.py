@@ -76,7 +76,10 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
                    timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
     """Run one command in a fresh no-egress Daytona sandbox and return evidence."""
     if not os.getenv("DAYTONA_API_KEY"):
-        raise RuntimeError("DAYTONA_API_KEY is not configured in the Codespaces worker environment.")
+        raise RuntimeError("DAYTONA_API_KEY is not configured in the trusted Codespaces worker environment.")
+    image = os.getenv("HUNTER_DAYTONA_IMAGE", "").strip()
+    if not image:
+        raise RuntimeError("HUNTER_DAYTONA_IMAGE must name a registered Daytona image; refusing to rely on an unspecified organization default.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(job_id)):
         raise ValueError("Invalid Hunter job ID.")
     if not isinstance(timeout, int) or not 1 <= timeout <= MAX_TIMEOUT:
@@ -108,15 +111,34 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
     }
     try:
         sandbox_name = f"hunter-{job_id[:12]}-{uuid.uuid4().hex[:8]}"
-        image = os.getenv("HUNTER_DAYTONA_IMAGE") or None
         sandbox = client.v2.create(
             image,
             name=sandbox_name,
+            labels={"managed-by": "hunter", "hunter-job-id": str(job_id)},
             network_policy={"block_all": True},
+            idempotency_key=f"hunter-{job_id}-{uuid.uuid4().hex}",
             wait_seconds=60,
             create_timeout_seconds=300,
         )
         result["sandbox_id"] = sandbox.id
+        sandbox.refresh_data()
+        if getattr(sandbox, "state", None) != "started":
+            raise RuntimeError("Daytona sandbox did not reach started state; refusing to execute tests.")
+
+        # Verify the applied firewall, not merely the requested create setting.
+        policy_deadline = time.monotonic() + 30
+        verified_policy = None
+        while time.monotonic() < policy_deadline:
+            policy = sandbox.get_network_policy()
+            applied = getattr(policy, "applied", None)
+            if applied is not None and getattr(applied, "block_all", False) is True:
+                verified_policy = policy
+                break
+            time.sleep(1)
+        if verified_policy is None:
+            raise RuntimeError("Daytona did not confirm an applied block-all network policy; simulation was not executed.")
+        result["network_policy_verified"] = True
+        result["network_policy_status"] = getattr(verified_policy, "status", None)
         sandbox.fs.upload_file(str(archive_path), "/tmp/hunter-source.tar.gz")
         unpack = sandbox.exec(
             argv=["bash", "-lc", "mkdir -p /tmp/hunter-project && tar -xzf /tmp/hunter-source.tar.gz -C /tmp/hunter-project"],
