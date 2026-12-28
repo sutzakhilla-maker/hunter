@@ -92,3 +92,17 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
             archive_path.unlink(missing_ok=True)
     evidence_path.write_text(json.dumps(result, indent=2, ensure_ascii=False))
     return result
+
+
+def learning_note(result: dict | None) -> str:
+    """Compact, secret-safe summary suitable for the bounded Neon evidence field."""
+    if not result:
+        return "not_run"
+    fields = {
+        "status": result.get("status", "unknown"),
+        "exit_code": result.get("exit_code"),
+        "sandbox_id": result.get("sandbox_id"),
+        "target_digest": result.get("target_digest"),
+        "artifact": result.get("blob_pathname") or result.get("artifact_archive"),
+    }
+    return "; ".join(f"{key}={value}" for key, value in fields.items() if value is not None)
