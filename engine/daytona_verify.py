@@ -12,7 +12,10 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from daytona_runner import MAX_ARCHIVE_BYTES, run_simulation
+try:
+    from .daytona_runner import MAX_ARCHIVE_BYTES, run_simulation
+except ImportError:  # Executed as a script from engine/ by the Codespaces worker.
+    from daytona_runner import MAX_ARCHIVE_BYTES, run_simulation
 
 SENSITIVE_PARTS = {".git", ".npmrc", ".netrc", ".pypirc"}
 SENSITIVE_SUFFIXES = {".pem", ".key", ".keystore", ".jks"}
