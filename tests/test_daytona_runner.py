@@ -52,6 +52,29 @@ class DaytonaRunnerValidationTests(unittest.TestCase):
                 self.assertFalse(_safe_member(Path(path)))
         self.assertTrue(_safe_member(Path("src/program.rs")))
 
+    def test_daytona_replay_requires_prebuilt_offline_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            work.mkdir()
+            run = root / "run"
+            old_key = os.environ.get("DAYTONA_API_KEY")
+            old_image = os.environ.pop("HUNTER_DAYTONA_IMAGE", None)
+            os.environ["DAYTONA_API_KEY"] = "test-only-placeholder"
+            try:
+                result = replay_final_reproduction(
+                    work, ["pytest", "-q"], job_id="test-job", run_dir=run
+                )
+            finally:
+                if old_key is None:
+                    os.environ.pop("DAYTONA_API_KEY", None)
+                else:
+                    os.environ["DAYTONA_API_KEY"] = old_key
+                if old_image is not None:
+                    os.environ["HUNTER_DAYTONA_IMAGE"] = old_image
+            self.assertEqual(result["status"], "not_configured")
+            self.assertIn("HUNTER_DAYTONA_IMAGE", result["reason"])
+
     def test_learning_note_is_compact_and_secret_safe(self):
         note = learning_note({
             "status": "executed", "exit_code": 1, "sandbox_id": "sandbox-1",
