@@ -19,7 +19,7 @@ def source_digest(root: str | Path) -> str:
     root = Path(root).resolve()
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 10 * 1024 * 1024:
             continue
         relative = path.relative_to(root)
         if not _safe_member(relative):
