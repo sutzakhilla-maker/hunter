@@ -194,7 +194,7 @@ def main():
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
             followup_text = "\n".join(followup_instructions) or "(none)"
             check = second_opinion(call, "Challenge this EVM exploit claim independently. Verify the test uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control was changed, does not impersonate privileged actors, includes a valid control scenario, and measures the claimed state/value impact. Reject tests that manufacture success by weakening target logic. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
-                f"Hypothesis: {json.dumps(hypothesis)}\nTest:\n{previous_test}\nExecution output:\n{previous_output[-8000:]}")
+                f"Operator follow-up instructions: {followup_text}\nHypothesis: {json.dumps(hypothesis)}\nTest:\n{previous_test}\nExecution output:\n{previous_output[-8000:]}")
             reviewer_note = f"{check.get('verdict')}: {check.get('reason')} (independent={check.get('independent', False)})"
             if check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 final_status = "NEEDS_INDEPENDENT_VERIFICATION"
