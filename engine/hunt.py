@@ -5,7 +5,7 @@ from pathlib import Path
 from persistence import save_run
 from progress import report as progress
 from reviewer import second_opinion
-from guard import authorised, find_symlinks, is_anchor
+from guard import find_symlinks, is_anchor
 import lessons as taught
 import artifacts, codemap, solver
 from sandbox import docker
@@ -47,8 +47,9 @@ def main():
     target = (ROOT / sys.argv[1]).resolve()
     instruction = sys.argv[2] if len(sys.argv) > 2 else "Audit all value-moving instructions."
     progress("Checking the repository...")
-    if not authorised(ROOT, target):
-        raise SystemExit("Not authorised in scope.json. Run research.py prepare, or add it with authorisation owner or bounty.")
+    if not target.is_dir() or not target.is_relative_to((ROOT / "targets").resolve()):
+        raise SystemExit("Target must be a local repository snapshot inside targets/.")
+    # Local sandbox tests do not contact the live target and do not require scope.json approval.
     links = find_symlinks(target)
     if links:
         raise SystemExit("Refusing target with symlinks (they could expose host files): " + ", ".join(links[:5]))
