@@ -1,53 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSign } from "node:crypto";
 import { hasSession } from "../../../lib/auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-type ServiceAccount = {
-  client_email?: string;
-  private_key?: string;
-  project_id?: string;
-};
-
-function base64url(value: string | Buffer) {
-  return Buffer.from(value).toString("base64url");
-}
-
-async function accessToken(account: ServiceAccount) {
-  if (!account.client_email || !account.private_key) {
-    throw new Error("Google Translation service account is incomplete.");
-  }
-  const now = Math.floor(Date.now() / 1000);
-  const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claims = base64url(JSON.stringify({
-    iss: account.client_email,
-    scope: "https://www.googleapis.com/auth/cloud-translation",
-    aud: "https://oauth2.googleapis.com/token",
-    iat: now,
-    exp: now + 3600
-  }));
-  const unsigned = header + "." + claims;
-  const signer = createSign("RSA-SHA256");
-  signer.update(unsigned);
-  signer.end();
-  const assertion = unsigned + "." + signer.sign(account.private_key).toString("base64url");
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion
-    }),
-    cache: "no-store"
-  });
-  const data = await response.json();
-  if (!response.ok || typeof data.access_token !== "string") {
-    throw new Error("Google Cloud authentication failed. Check the service account and IAM permissions.");
-  }
-  return data.access_token as string;
-}
+const LANGUAGE_CODE = /^[A-Z]{2}(?:-[A-Z]{2})?$/;
 
 export async function POST(req: NextRequest) {
   if (!(await hasSession())) {
@@ -58,71 +15,89 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const text = typeof body.text === "string" ? body.text.trim() : "";
     const targetLanguageCode = typeof body.targetLanguageCode === "string"
-      ? body.targetLanguageCode.trim().toLowerCase()
+      ? body.targetLanguageCode.trim().toUpperCase()
       : "";
     const sourceLanguageCode = typeof body.sourceLanguageCode === "string"
-      ? body.sourceLanguageCode.trim().toLowerCase()
+      ? body.sourceLanguageCode.trim().toUpperCase()
       : undefined;
 
     if (!text) return NextResponse.json({ error: "Enter text to translate." }, { status: 400 });
-    if (text.length > 30000) return NextResponse.json({ error: "Translate up to 30,000 characters per request." }, { status: 413 });
-    if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/.test(targetLanguageCode)) {
-      return NextResponse.json({ error: "Provide a valid target language code, such as en, fr, sw or ja." }, { status: 400 });
+    if (text.length > 30000) {
+      return NextResponse.json({ error: "Translate up to 30,000 characters per request." }, { status: 413 });
     }
-    if (sourceLanguageCode && !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/.test(sourceLanguageCode)) {
+    if (!LANGUAGE_CODE.test(targetLanguageCode)) {
+      return NextResponse.json({ error: "Choose a supported target language." }, { status: 400 });
+    }
+    if (sourceLanguageCode && !LANGUAGE_CODE.test(sourceLanguageCode)) {
       return NextResponse.json({ error: "Invalid source language code." }, { status: 400 });
     }
 
-    const rawAccount = process.env.GOOGLE_TRANSLATE_SERVICE_ACCOUNT;
-    if (!rawAccount) {
+    const authKey = process.env.DEEPL_AUTH_KEY?.trim();
+    if (!authKey) {
       return NextResponse.json({
-        error: "Google Translation is not configured yet. Add GOOGLE_TRANSLATE_SERVICE_ACCOUNT and GOOGLE_TRANSLATE_PROJECT_ID to the Production environment."
+        error: "DeepL is not configured. Add DEEPL_AUTH_KEY to Hunter's Vercel Production environment."
       }, { status: 503 });
     }
 
-    let account: ServiceAccount;
-    try {
-      account = JSON.parse(rawAccount);
-    } catch {
-      return NextResponse.json({ error: "GOOGLE_TRANSLATE_SERVICE_ACCOUNT must contain valid service-account JSON." }, { status: 503 });
-    }
-    const projectId = process.env.GOOGLE_TRANSLATE_PROJECT_ID || account.project_id;
-    if (!projectId) return NextResponse.json({ error: "Google Cloud project ID is missing." }, { status: 503 });
+    // DeepL API Free keys end in :fx and must use the free API hostname.
+    const apiBase = authKey.endsWith(":fx") ? "https://api-free.deepl.com" : "https://api.deepl.com";
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
 
-    const token = await accessToken(account);
-    const response = await fetch(
-      `https://translation.googleapis.com/v3/projects/${encodeURIComponent(projectId)}/locations/global:translateText`,
-      {
+    let response: Response;
+    try {
+      response = await fetch(`${apiBase}/v2/translate`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        headers: {
+          Authorization: `DeepL-Auth-Key ${authKey}`,
+          "Content-Type": "application/json"
+        },
         body: JSON.stringify({
-          contents: [text],
-          targetLanguageCode,
-          ...(sourceLanguageCode ? { sourceLanguageCode } : {}),
-          mimeType: "text/plain"
+          text: [text],
+          target_lang: targetLanguageCode,
+          ...(sourceLanguageCode ? { source_lang: sourceLanguageCode } :)
         }),
-        cache: "no-store"
-      }
-    );
-    const data = await response.json();
+        cache: "no-store",
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      console.error("Google Translation API error:", response.status, data?.error?.status || "unknown");
-      return NextResponse.json({ error: "Google Cloud Translation rejected the request. Check that the API is enabled and the service account has the required IAM permission." }, { status: 502 });
+      const message = response.status === 403
+        ? "DeepL rejected the API key. Check that it is active and that its account type matches the configured key."
+        : response.status === 456
+          ? "DeepL API usage limit reached for this billing period."
+          : response.status === 429
+            ? "DeepL is rate-limiting requests. Wait a moment and try again."
+            : response.status === 400
+              ? "DeepL could not process this language pair or text. Check the selected language."
+              : "DeepL translation failed. Please try again.";
+      console.error("DeepL API error:", response.status, data?.message || data?.detail || "unknown");
+      return NextResponse.json({ error: message }, {
+        status: response.status === 429 ? 429 : 502,
+        headers: { "Cache-Control": "no-store" }
+      });
     }
+
     const translation = data.translations?.[0];
-    if (!translation?.translatedText) {
-      return NextResponse.json({ error: "Google returned no translated text." }, { status: 502 });
+    if (typeof translation?.text !== "string" || !translation.text) {
+      return NextResponse.json({ error: "DeepL returned no translated text." }, { status: 502 });
     }
+
     return NextResponse.json({
-      translatedText: translation.translatedText,
-      detectedSourceLanguageCode: translation.detectedLanguageCode || null,
+      translatedText: translation.text,
+      detectedSourceLanguageCode: translation.detected_source_language || null,
       targetLanguageCode,
-      provider: "google-cloud-translation-advanced"
+      provider: "deepl"
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Hunter translation failed:", error);
+    const timedOut = error instanceof Error && error.name === "AbortError";
+    console.error("Hunter DeepL translation failed:", error);
     return NextResponse.json({
-      error: error instanceof Error ? error.message : "Translation failed."
-    }, { status: 503, headers: { "Cache-Control": "no-store" } });
+      error: timedOut ? "DeepL took too long to respond. Try again." : "Translation failed. Please try again."
+    }, { status: timedOut ? 504 : 503, headers: { "Cache-Control": "no-store" } });
   }
 }
