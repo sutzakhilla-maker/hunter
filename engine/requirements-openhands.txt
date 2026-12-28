@@ -1,3 +1,4 @@
 openhands-sdk
 openhands-tools
 openhands-workspace
+daytona>=2,<3
