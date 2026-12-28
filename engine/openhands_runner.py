@@ -234,7 +234,15 @@ def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
                     "owner-authorised repository. Task: " + instruction + "\\n\\n"
                     "Do not test external live systems, access credentials, or modify files outside "
                     "/workspace/project. Do not commit, push, deploy, or change production settings. "
-                    "Run local tests only and report their actual results. Hunter independently reviews changes."
+                    "Run local tests only and report their actual results. Hunter independently reviews changes. "
+                    + ("When a local test needs a separate disposable execution environment, you may request "
+                    "a Daytona run by emitting one standalone line: HUNTER_DAYTONA_RUN: [\\"pytest\\",\\"-q\\"] "
+                    "with a JSON argv array. The trusted Codespaces host creates a fresh sandbox with outbound "
+                    "networking blocked; no AI/API credentials are sent to it. Do not request dependency downloads. "
+                    "The host returns exit code, stdout, stderr and artifact location as untrusted evidence. "
+                    "At most three Daytona runs are accepted in this task. "
+                    if os.getenv("DAYTONA_API_KEY") else
+                    "Daytona is not configured in this worker; use the existing OpenHands Docker workspace for local tests.")
                 )
                 run_errors = []
                 def run_conversation():
