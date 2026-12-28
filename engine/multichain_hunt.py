@@ -176,6 +176,13 @@ def main():
             if status in {"REPRODUCED","HARNESS_FAILURE","BUDGET_EXHAUSTED"}: final=status; break
             final="NOT_REPRODUCED"
         locally_reproduced = final == "REPRODUCED"
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
+            reproduced=locally_reproduced, severity=str(h.get("severity", "unknown")),
+            status=final, evidence=[{"stage": "local_test", "command": cfg["test"],
+                                     "variants": len(records), "output_tail": previous_log[-3000:]}],
+        )
         reviewer=""
         verdict = {}
         if final=="REPRODUCED":
@@ -191,8 +198,7 @@ def main():
             war_room, run, finding_id=f"hypothesis_{n}", title=title,
             hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
             reproduced=locally_reproduced, severity=str(h.get("severity", "unknown")),
-            status=final, evidence=[{"command": cfg["test"], "variants": len(records),
-                                     "output_tail": previous_log[-3000:]}],
+            status=final, evidence=[{"stage": "independent_review", "notes": reviewer}],
             review_status=finding_review, review_notes=reviewer,
         )
         daytona_replay = None
