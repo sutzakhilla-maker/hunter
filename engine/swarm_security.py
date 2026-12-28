@@ -20,10 +20,8 @@ class Scope:
     authorised: bool = False
     network_allowed: bool = False
     def __post_init__(self):
-        if self.mode not in {"read_only", "sandbox_test"}:
+        if self.mode not in {"read_only", "sandbox_test", "local_simulation"}:
             raise ValueError("Unsupported swarm mode")
-        if self.mode == "sandbox_test" and not self.authorised:
-            raise PermissionError("Sandbox tests require coordinator-verified authorization")
         if self.network_allowed:
             raise PermissionError("Swarm workers cannot receive network capability")
 
@@ -90,10 +88,14 @@ def authorize_tool(scope: Scope, tool: str, *, user_approved: bool = False) -> N
     if tool not in scope.allowed_tools:
         raise PermissionError("Tool is not in coordinator allowlist")
     if tool in {"network", "browser_write", "wallet", "sign", "deploy", "publish",
-                "credential_read", "secret_export", "external_transaction", "shell"}:
-        raise PermissionError("High-impact tool is forbidden to swarm workers")
-    if tool in {"sandbox_exec", "local_test"} and (scope.mode != "sandbox_test" or not scope.authorised):
-        raise PermissionError("Local tests require explicit authorization and sandbox mode")
+                "credential_read", "secret_export", "external_transaction",
+                "real_transaction", "host_shell", "live_rpc"}:
+        raise PermissionError("Live or host-level capability is forbidden to swarm workers")
+    if tool in {"sandbox_exec", "local_test", "sandbox_shell"} and scope.mode not in {"sandbox_test", "local_simulation"}:
+        raise PermissionError("Select an isolated sandbox mode before running tests")
+    if tool in {"mock_wallet", "synthetic_funds", "mock_transaction",
+                "simulated_transaction", "local_chain_transaction"} and scope.mode != "local_simulation":
+        raise PermissionError("Fake transactions require local_simulation mode")
     if tool in {"apply_patch", "open_pull_request"} and not user_approved:
         raise PermissionError("Repair actions require direct user approval")
 
