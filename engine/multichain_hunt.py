@@ -5,6 +5,7 @@ All execution is inside hunter-sandbox. No generated shell command is ever execu
 """
 import json, os, re, shutil, sys, time, uuid
 from pathlib import Path
+import artifacts
 from guard import authorised, find_symlinks
 from llm_config import complete, parse_json
 from progress import report as progress
@@ -160,6 +161,7 @@ def main():
         if final in {"HARNESS_FAILURE","BUDGET_EXHAUSTED"}: report.append("No security conclusion: harness failure or reasoning budget exhaustion.")
         (run/"report.md").write_text("\n".join(report)+"\n")
     (run/"report.md").write_text("\n".join(report)+"\n")
+    artifacts.save(run)
     print(f"Completed {kind} local investigation. Report: {run.relative_to(ROOT)}/report.md")
 
 if __name__=="__main__": main()

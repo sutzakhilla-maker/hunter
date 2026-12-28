@@ -2,7 +2,7 @@
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY --from=docker:cli /usr/local/bin/docker /usr/local/bin/docker
-COPY requirements-openhands.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+COPY requirements-openhands.txt requirements-hunt.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements-openhands.txt -r /tmp/requirements-hunt.txt
 ENV HOME=/tmp PYTHONUNBUFFERED=1
 CMD ["python3", "engine/worker.py"]
