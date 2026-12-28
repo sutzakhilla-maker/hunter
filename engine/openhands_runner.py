@@ -237,7 +237,7 @@ def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
                     "/workspace/project. Do not commit, push, deploy, or change production settings. "
                     "Run local tests only and report their actual results. Hunter independently reviews changes. "
                     + ("When a local test needs a separate disposable execution environment, you may request "
-                    "a Daytona run by emitting one standalone line: HUNTER_DAYTONA_RUN: [\\"pytest\\",\\"-q\\"] "
+                    'a Daytona run by emitting one standalone line: HUNTER_DAYTONA_RUN: ["pytest","-q"] '
                     "with a JSON argv array. The trusted Codespaces host creates a fresh sandbox with outbound "
                     "networking blocked; no AI/API credentials are sent to it. Do not request dependency downloads. "
                     "The host returns exit code, stdout, stderr and artifact location as untrusted evidence. "
@@ -258,7 +258,7 @@ def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
                 seen, verdict = set(), ""
                 # Self-repair learns from the real check output and tries again.
                 repairing = target == ROOT and instruction.startswith("fix this problem in Hunter")
-                for round_number in range(1, MAX_ROUNDS + 1):
+                for round_number in range(1, MAX_ROUNDS + 2):
                     while run_thread.is_alive() or paused:
                         rows = session_db("GET", "?job_id=eq." + job_id + "&select=status,terminal_command,terminal_request_id,agent_message,agent_message_id,agent_message_ack_id")
                         control = rows[0] if rows else {}
@@ -339,11 +339,12 @@ def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
                                 "DAYTONA_SIMULATION_UNAVAILABLE: " + str(exc)[:2000]
                                 + "\\nContinue with available local checks and clearly report the limitation."
                             )
-                        if round_number < MAX_ROUNDS:
-                            run_thread = threading.Thread(target=run_conversation, daemon=True)
-                            run_thread.start()
-                            continue
+                        run_thread = threading.Thread(target=run_conversation, daemon=True)
+                        run_thread.start()
+                        continue
                     if not repairing:
+                        break
+                    if round_number >= MAX_ROUNDS:
                         break
                     say(f"Running the tests (attempt {round_number} of {MAX_ROUNDS})...")
                     check = workspace.execute_command(CHECKS, timeout=600)
