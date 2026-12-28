@@ -206,6 +206,7 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
           <p className={"activityNow " + job.status}>{headline(job)}</p>
           {job.reason && <p className="activityNote">{job.reason}</p>}
           {job.report && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.report}</p>}
+          {finished && <p><a href={"/api/evidence?job=" + encodeURIComponent(job.id)} target="_blank" rel="noopener noreferrer">View execution evidence</a></p>}
           <CopyButton label="Copy report" text={["targets/" + job.target, headline(job), job.reason, job.report].filter(Boolean).join("\n\n")} />
         </div>}
         {stale && !finished && <p className="activityNote">Can't reach job status right now. Retrying.</p>}
