@@ -47,11 +47,11 @@ def profile(kind, work):
           "test_path":"test/hunter-generated/hunter-exploit.spec.ts","language":"TypeScript/JavaScript",
           "prompt":"Write a complete Hardhat test file using the dependencies and deployment fixtures in this repo. Use ethers/chai APIs that match the installed Hardhat version. Deploy fresh local contracts or use existing fixtures. Do not use fork URLs, RPCs, private keys, or external services."}
     if kind == "sui":
-        return {"install":"true","baseline":"sui move test","test":"sui move test",
+        return {"install":"sui move build","baseline":"sui move test","test":"sui move test",
           "test_path":"tests/hunter_exploit_tests.move","language":"Sui Move",
           "prompt":"Write a complete Sui Move test module compatible with this package and its dependencies. Use #[test] and #[test_only] appropriately; call public entry/functions using locally created test scenario/context objects supported by this repo's Sui framework version. Do not invent privileged abilities or use network."}
     if kind == "aptos":
-        return {"install":"true","baseline":"aptos move test","test":"aptos move test",
+        return {"install":"aptos move compile","baseline":"aptos move test","test":"aptos move test",
           "test_path":"tests/hunter_exploit_tests.move","language":"Aptos Move",
           "prompt":"Write a complete Aptos Move test module compatible with this package. Use #[test] with signer accounts created via signer::, aptos_framework::account or existing test helpers; use local framework resources only. Do not assume admin signer is attacker."}
     if kind == "cosmos":
