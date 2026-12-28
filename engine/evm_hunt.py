@@ -101,6 +101,12 @@ def main():
               "Baseline: existing Foundry tests passed."]
     for index, hypothesis in enumerate(hypotheses, 1):
         title = str(hypothesis.get("title", "Untitled hypothesis"))
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{index}", title=title,
+            hypothesis=json.dumps(hypothesis, ensure_ascii=False)[:5000], reproduced=False,
+            severity=str(hypothesis.get("severity", "unknown")), status="hypothesis",
+            evidence=[{"stage": "hypothesis_generated"}],
+        )
         progress(f"Deep-testing EVM hypothesis {index}/{len(hypotheses)}: {title}")
         test_rel = f"test/hunter_generated/HunterHypothesis{index}.t.sol"
         contract_prompt = (
