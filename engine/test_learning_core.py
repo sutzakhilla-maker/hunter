@@ -29,6 +29,15 @@ class LearningCoreTests(unittest.TestCase):
         self.assertTrue(any(path == lc.BLOB_PREFIX + "experiments/" + fp + ".json"
                             for path, _ in self.blob_writes))
 
+    def test_fix_patch_verdicts_are_valid_learning_outcomes(self):
+        for result in ("reproduced; fix patch verified", "reproduced; fix patch not verified"):
+            with self.subTest(result=result):
+                fingerprint = lc.record_experiment(
+                    target="demo", focus="remediation", hypothesis="bounded patch review",
+                    result=result, evidence="reproducer and regression outcomes recorded"
+                )
+                self.assertTrue(fingerprint)
+
     def test_context_combines_local_and_remote_experiments(self):
         lc.record_experiment(target="local", focus="withdrawal authorization",
                              hypothesis="owner check", result="not reproduced",
