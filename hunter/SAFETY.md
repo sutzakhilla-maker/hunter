@@ -3,7 +3,7 @@
 ## Non-negotiable execution boundary
 1. Public source and documentation may be read and copied into an isolated workspace. Tests against that local copy, including exploit reproduction, do not require live-target authorization. Any interaction with a live external system requires explicit authorization and written scope.
 2. Hunter is expected to run local tests, fuzzers, regression tests, exploit reproductions, and simulated transactions against disposable target copies. These do not require permission to contact a live target because they have no external side effects.
-3. Sandbox execution includes shell commands, local test runners, mock wallets, synthetic balances, fake signatures, and local-chain transactions (LiteSVM, Surfpool, or local validator). Keep real credentials and real funds out. Network access stays disabled for these offline runs.
+3. Sandbox execution includes shell commands, local test runners, mock wallets, synthetic balances, fake signatures, and local-chain transactions (LiteSVM, Surfpool, or local validator). Keep real credentials and real funds out. Network access stays disabled for these offline runs. Daytona simulations are created by the trusted Codespaces host with an explicit block-all egress policy; only a validated source snapshot and argv command are transferred. The Daytona API key never enters OpenHands or the sandbox.
 4. Never load or create a key holding real funds. Never expose secrets to workers or OpenHands.
 5. Repository symlinks are refused. Secret files are excluded from agent workspaces.
 6. A prompt is not a security boundary. Enforce rules in the worker, tool broker, container, and network policy.
