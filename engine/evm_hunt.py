@@ -163,7 +163,7 @@ def main():
 
         reviewer_note = ""
         if final_status == "REPRODUCED":
-            check = second_opinion(call, "Challenge this EVM exploit claim. Verify reachability, attacker privileges, setup validity, invariant, and whether the failure is caused by the claimed bug. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
+            check = second_opinion(call, "Challenge this EVM exploit claim independently. Verify the test uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control was changed, does not impersonate privileged actors, includes a valid control scenario, and measures the claimed state/value impact. Reject tests that manufacture success by weakening target logic. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
                 f"Hypothesis: {json.dumps(hypothesis)}\nTest:\n{previous_test}\nExecution output:\n{previous_output[-8000:]}")
             reviewer_note = f"{check.get('verdict')}: {check.get('reason')} (independent={check.get('independent', False)})"
             if check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
