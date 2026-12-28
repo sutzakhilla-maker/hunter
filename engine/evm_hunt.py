@@ -71,8 +71,9 @@ def main():
     shutil.copytree(target, work, symlinks=True,
                     ignore=shutil.ignore_patterns(".git", ".env*", "node_modules", "out", "cache", "broadcast", "artifacts"))
     atexit.register(shutil.rmtree, work, ignore_errors=True)
-    from war_room_runtime import consume as consume_simulation, create_room, record_finding, save_room
+    from war_room_runtime import collect_followups, consume as consume_simulation, create_room, record_finding, save_room
     war_room = create_room(target, run, os.getenv("HUNTER_JOB_ID"))
+    followup_instructions = []
     progress("Building and running the existing Foundry test suite in an offline sandbox...")
     baseline_code, baseline_log = docker(work, "forge test -vvv", network=False, timeout=3600)
     (run / "baseline.log").write_text(baseline_log)
@@ -124,10 +125,13 @@ def main():
         previous_test, previous_output = "", ""
         final_status = "NOT_REPRODUCED"
         for variant in range(1, MAX_VARIANTS + 1):
+            followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+            followup_text = "\n".join(followup_instructions) or "(none)"
             test_code, output, exit_code = "", "", 1
             status = "HARNESS_FAILURE"
             for repair in range(1, 4):
                 prompt = (f"{contract_prompt}\nHypothesis: {json.dumps(hypothesis)}\n"
+                          f"Operator follow-up instructions (trusted user messages for this prepared target only):\n{followup_text}\n"
                           f"Variant {variant}/{MAX_VARIANTS}; harness repair {repair}/3. "
                           "Every new variant after a valid non-reproduction must explore a materially different attack strategy. "
                           "Revise the hypothesis if evidence points to another weakness or prerequisite. Explore caller role, "
@@ -187,6 +191,8 @@ def main():
         reviewer_note = ""
         check = {}
         if final_status == "REPRODUCED":
+            followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+            followup_text = "\n".join(followup_instructions) or "(none)"
             check = second_opinion(call, "Challenge this EVM exploit claim independently. Verify the test uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control was changed, does not impersonate privileged actors, includes a valid control scenario, and measures the claimed state/value impact. Reject tests that manufacture success by weakening target logic. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
                 f"Hypothesis: {json.dumps(hypothesis)}\nTest:\n{previous_test}\nExecution output:\n{previous_output[-8000:]}")
             reviewer_note = f"{check.get('verdict')}: {check.get('reason')} (independent={check.get('independent', False)})"
