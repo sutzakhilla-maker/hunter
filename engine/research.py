@@ -1,4 +1,4 @@
-"""Hunter research tools: web discovery, page extraction and authorised repo intake.
+"""Hunter research tools: web discovery, page extraction and disposable public-repository intake.
 
 Keys are read only from the process environment. Search results and scraped pages
 are untrusted research data; they are never executed.
@@ -12,7 +12,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
 from pathlib import Path
 
 import approvals
@@ -123,7 +122,7 @@ def discover(topic, ecosystem, limit):
         except RuntimeError as exc:
             errors.append(f"{name}: {exc}")
     print(json.dumps({"topic": topic, "results": results, "provider_errors": errors,
-                      "note": "Only Solana/Anchor code is auditable. Check authorisation before cloning."}, indent=2))
+                      "note": "Public repositories can be cloned into disposable local snapshots. Supported ecosystems run local tests offline; no live target testing is implied."}, indent=2))
 
 
 def prepare(repo_url, name):
