@@ -7,6 +7,7 @@ from engine.onchain_intel import (
 from engine.security_war_room import (
     Finding, FixCandidate, ReviewStatus, WarRoom,
 )
+from engine.war_room_runtime import consume, create_room, record_finding, record_fix
 
 
 class OnchainIntelTests(unittest.TestCase):
@@ -65,6 +66,38 @@ class WarRoomTests(unittest.TestCase):
         encoded = json.dumps(snapshot)
         self.assertIn("independent_finding_reviewer", encoded)
         self.assertEqual(snapshot["rooms"]["attack"]["findings"][0]["status"], "approved")
+
+    def test_runtime_persists_attack_fix_review_and_budget_state(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target"
+            target.mkdir()
+            (target / "program.rs").write_text("fn process() {}")
+            run = root / "run"
+            room = create_room(target, run, "job-runtime")
+            consume(room, run, environment="local_validator")
+            record_finding(
+                room, run, finding_id="F-runtime", title="Access invariant",
+                hypothesis="Unprivileged caller reaches protected transition",
+                reproduced=True, severity="high", status="confirmed",
+                evidence=[{"command": ["cargo", "test"], "variants": 1}],
+                review_status="approved", review_notes="Independent reviewer confirmed",
+            )
+            record_fix(
+                room, run, fix_id="P-runtime", finding_id="F-runtime",
+                summary="Restore authority validation", patch_ref="runs/job/fix.patch",
+                verdict="verified", regression_passed=True,
+                exploit_no_longer_reproduces=True, patch_scope_matches=True,
+                review_verdict="CONFIRMED", reviewer_notes="Patch independently verified",
+            )
+            snapshot = json.loads((run / "war-room.json").read_text())
+            self.assertEqual(snapshot["simulation_budget"]["used"], 1)
+            self.assertEqual(snapshot["rooms"]["attack"]["findings"][0]["status"], "approved")
+            self.assertEqual(snapshot["rooms"]["fix"]["candidates"][0]["review"], "approved")
+            self.assertEqual(snapshot["rooms"]["reviewer"]["fix_decisions"][0]["status"], "approved")
 
     def test_attack_fix_and_reviewer_flow(self):
         self.room.add_finding(Finding("F-1", "Access-control issue", "Unprivileged caller reaches admin path"))
