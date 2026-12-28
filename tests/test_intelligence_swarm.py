@@ -49,7 +49,25 @@ class SwarmSecurityTests(unittest.TestCase):
     def test_no_network_or_shell(self):
         with self.assertRaises(PermissionError): authorize_tool(self.scope,"network")
         with self.assertRaises(PermissionError): authorize_tool(self.scope,"shell")
-    def test_unauthorised_sandbox_rejected(self):
-        with self.assertRaises(PermissionError): Scope("root","abc",mode="sandbox_test",authorised=False)
+    def test_offline_sandbox_tests_do_not_need_live_target_authorisation(self):
+        scope = Scope("root", "abc", mode="sandbox_test", allowed_tools=frozenset({"sandbox_exec", "local_test"}))
+        authorize_tool(scope, "sandbox_exec")
+        authorize_tool(scope, "local_test")
+
+    def test_fake_transactions_are_allowed_only_in_local_simulation(self):
+        scope = Scope("root", "abc", mode="local_simulation",
+                      allowed_tools=frozenset({"mock_wallet", "synthetic_funds", "mock_transaction",
+                                               "simulated_transaction", "local_chain_transaction"}))
+        for tool in scope.allowed_tools:
+            authorize_tool(scope, tool)
+        with self.assertRaises(PermissionError):
+            authorize_tool(scope, "real_transaction")
+
+    def test_real_network_and_real_transactions_remain_blocked(self):
+        scope = Scope("root", "abc", mode="local_simulation",
+                      allowed_tools=frozenset({"network", "real_transaction", "live_rpc"}))
+        for tool in scope.allowed_tools:
+            with self.assertRaises(PermissionError):
+                authorize_tool(scope, tool)
 
 if __name__=="__main__": unittest.main()
