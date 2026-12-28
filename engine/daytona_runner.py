@@ -27,6 +27,7 @@ def validate_source_archive(path: Path) -> None:
     if not path.is_file() or path.stat().st_size > MAX_ARCHIVE_BYTES:
         raise ValueError("Daytona source archive is missing or exceeds 50 MB.")
     count = 0
+    total_size = 0
     with tarfile.open(path, "r:gz") as archive:
         for member in archive:
             count += 1
@@ -37,8 +38,16 @@ def validate_source_archive(path: Path) -> None:
                 raise ValueError("Rejected unsafe path in Daytona source archive.")
             if not (member.isfile() or member.isdir()):
                 raise ValueError("Daytona source archive may contain regular files and directories only.")
+            lowered = [part.lower() for part in name.parts]
+            if any(part.startswith(".env") or part in {".git", ".npmrc", ".netrc", ".pypirc"}
+                   or part.endswith((".pem", ".key", ".keystore", ".jks"))
+                   or part.startswith("credentials") or "keypair" in part for part in lowered):
+                raise ValueError("Sensitive file path rejected from Daytona source archive.")
             if member.size > 10 * 1024 * 1024:
                 raise ValueError("A file in the Daytona source archive exceeds 10 MB.")
+            total_size += member.size
+            if total_size > 250 * 1024 * 1024:
+                raise ValueError("Daytona source archive expands beyond the 250 MB safety limit.")
 
 
 def validate_argv(argv: list[str]) -> list[str]:
@@ -90,7 +99,9 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
     }
     try:
         sandbox_name = f"hunter-{job_id[:12]}-{uuid.uuid4().hex[:8]}"
+        image = os.getenv("HUNTER_DAYTONA_IMAGE") or None
         sandbox = client.v2.create(
+            image,
             name=sandbox_name,
             network_policy={"block_all": True},
             wait_seconds=60,
@@ -125,7 +136,24 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
         )
         if pack.exit_code == 0:
             sandbox.fs.download_file("/tmp/hunter-artifacts.tar.gz", str(artifact_path))
-            result["artifact_archive"] = str(artifact_path.relative_to(ROOT))
+            if artifact_path.stat().st_size <= MAX_ARCHIVE_BYTES:
+                result["artifact_archive"] = str(artifact_path.relative_to(ROOT))
+                if os.getenv("BLOB_READ_WRITE_TOKEN"):
+                    try:
+                        from vercel.blob import sync as blob
+                        uploaded = blob.put_blob(
+                            f"hunter/war-room/{job_id}/daytona-artifacts.tar.gz",
+                            artifact_path.read_bytes(),
+                            access="private",
+                            content_type="application/gzip",
+                            add_random_suffix=True,
+                        )
+                        result["blob_pathname"] = uploaded.pathname
+                    except Exception as exc:
+                        result["blob_warning"] = "Private Blob upload failed: " + str(exc)[:300]
+            else:
+                artifact_path.unlink(missing_ok=True)
+                result["artifact_warning"] = "Artifacts exceeded the 50 MB collection limit and were discarded."
     finally:
         if sandbox is not None:
             try:
