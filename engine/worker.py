@@ -40,13 +40,13 @@ def job_status(ident):
 def cancelled(ident):
     return job_status(ident) not in ("running", "paused")
 
-def stream(args, on_step, timeout, stopped=None, pause_process=True):
+def stream(args, on_step, timeout, stopped=None, pause_process=True, env_extra=None, exclude_env=()):
     """Run the audit, forwarding its progress lines as they happen."""
     token = secrets.token_hex(12)
     marker, tail, timed_out = f"@@{token} ", deque(maxlen=300), threading.Event()
     p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          errors="replace", start_new_session=True,
-                         env={**{k: v for k, v in os.environ.items() if k != "HUNTER_REPAIR_TOKEN"}, "HUNTER_PROGRESS_TOKEN": token, "PYTHONUNBUFFERED": "1"})
+                         env={**{k: v for k, v in os.environ.items() if k != "HUNTER_REPAIR_TOKEN" and k not in set(exclude_env)}, **(env_extra or {}), "HUNTER_PROGRESS_TOKEN": token, "PYTHONUNBUFFERED": "1"})
 
     def kill():
         try:
@@ -135,6 +135,56 @@ def restore(name):
     if p.returncode:
         print("Restore failed:", (p.stdout + p.stderr)[-1000:])
 
+def persist_run_evidence(job, report_path, report_text):
+    """Persist the audit report and any Daytona replay metadata to Supabase."""
+    ident = str(job.get("id") or "")
+    if not ident:
+        return
+    report_file = (ROOT / report_path).resolve()
+    if not report_file.is_file() or not report_file.is_relative_to((ROOT / "runs").resolve()):
+        raise ValueError("Refusing to persist an evidence path outside runs/.")
+    payload = {
+        "run_path": str(report_file.relative_to(ROOT)),
+        "report_markdown": report_text[:70000],
+        "target_name": job.get("target_name", ""),
+        "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    api("hunter_job_evidence", "POST", body={
+        "job_id": ident, "evidence_type": "audit_report",
+        "status": "recorded", "title": "Hunter audit report",
+        "artifact_path": payload["run_path"],
+        "blob_pathname": "runs/" + report_file.parent.name + "/report.md",
+        "payload": payload,
+    })
+    replay_file = report_file.parent / "daytona-evidence.json"
+    if replay_file.is_file() and not replay_file.is_symlink():
+        replay = json.loads(replay_file.read_text())
+        replay_status = replay.get("status", "inconclusive")
+        if replay_status not in {"executed", "not_configured", "inconclusive", "failed"}:
+            replay_status = "inconclusive"
+        api("hunter_simulation_runs", "POST", body={
+            "job_id": ident, "provider": replay.get("provider", "daytona"),
+            "sandbox_id": replay.get("sandbox_id"),
+            "target_name": job.get("target_name", ""),
+            "command": replay.get("command", []),
+            "network_policy": replay.get("network_policy", "block_all"),
+            "status": replay_status, "exit_code": replay.get("exit_code"),
+            "started_at": replay.get("started_at"), "finished_at": replay.get("finished_at"),
+            "stdout": str(replay.get("stdout", ""))[-24000:],
+            "stderr": str(replay.get("stderr", ""))[-24000:],
+            "artifact_path": replay.get("artifact_archive"),
+            "blob_pathname": replay.get("blob_pathname"),
+            "error": replay.get("error") or replay.get("reason") or replay.get("blob_warning"),
+        })
+        api("hunter_job_evidence", "POST", body={
+            "job_id": ident, "evidence_type": "simulation_replay",
+            "status": replay_status, "title": "Daytona final-reproduction replay",
+            "artifact_path": replay.get("artifact_archive"),
+            "blob_pathname": replay.get("blob_pathname"),
+            "payload": replay,
+        })
+
+
 def run_job(job, on_progress=None):
     name, instruction = job.get("target_name", ""), job.get("instruction", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) or not instruction or len(instruction) > 500:
@@ -197,7 +247,8 @@ def run_job(job, on_progress=None):
             [sys.executable, "engine/openhands_task.py", str(target), task[:4000], str(job["id"])],
             on_step, 4 * 3600,
             None,
-            pause_process=False
+            pause_process=False,
+            exclude_env={"DAYTONA_API_KEY", "SUPABASE_SERVICE_ROLE_KEY", "BLOB_READ_WRITE_TOKEN"}
         )
         if timed_out:
             return "failed", with_activity("OpenHands audit timed out after four hours.", steps)
@@ -218,13 +269,19 @@ def run_job(job, on_progress=None):
 
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
                                      on_step, 4*3600,
-                                     (lambda: job_status(job["id"])) if job.get("id") else None)
+                                     (lambda: job_status(job["id"])) if job.get("id") else None,
+                                     env_extra={"HUNTER_JOB_ID": str(job.get("id") or "")})
     if timed_out:
         return "failed", with_activity("Audit timed out.", steps)
     found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)
     if code or not found:
         return "failed", with_activity(output[-3000:], steps)
-    return "done", with_activity((ROOT / found.group(1)).read_text(), steps)
+    report_text = (ROOT / found.group(1)).read_text()
+    try:
+        persist_run_evidence(job, found.group(1), report_text)
+    except Exception as exc:
+        print("Supabase evidence persistence failed; local/Blob evidence retained:", str(exc)[:300])
+    return "done", with_activity(report_text, steps)
 
 def train(job, topic, on_progress=None):
     """Practise in an empty, disposable workspace and keep what was learned."""
