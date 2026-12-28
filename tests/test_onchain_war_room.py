@@ -79,6 +79,7 @@ class WarRoomTests(unittest.TestCase):
             run = root / "run"
             room = create_room(target, run, "job-runtime")
             consume(room, run, environment="local_validator")
+            consume(room, run, environment="daytona_sandbox")
             record_finding(
                 room, run, finding_id="F-runtime", title="Access invariant",
                 hypothesis="Unprivileged caller reaches protected transition",
@@ -94,7 +95,7 @@ class WarRoomTests(unittest.TestCase):
                 review_verdict="CONFIRMED", reviewer_notes="Patch independently verified",
             )
             snapshot = json.loads((run / "war-room.json").read_text())
-            self.assertEqual(snapshot["simulation_budget"]["used"], 1)
+            self.assertEqual(snapshot["simulation_budget"]["used"], 2)
             self.assertEqual(snapshot["rooms"]["attack"]["findings"][0]["status"], "approved")
             self.assertEqual(snapshot["rooms"]["fix"]["candidates"][0]["review"], "approved")
             self.assertEqual(snapshot["rooms"]["reviewer"]["fix_decisions"][0]["status"], "approved")
