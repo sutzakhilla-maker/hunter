@@ -15,7 +15,7 @@ from sandbox import docker
 import artifacts, solver
 
 ROOT = Path(__file__).resolve().parent.parent
-MAX_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
+MAX_VARIANTS = max(1, min(64, int(os.getenv("MAX_ATTACK_VARIANTS", "24"))))
 MAX_CALLS = max(20, min(240, int(os.getenv("MAX_CALLS", "120"))))
 calls = 0
 
@@ -109,7 +109,7 @@ def main():
             "exact string HUNTER_INVARIANT_BROKEN. Do not use vm.prank as owner/admin unless the role is genuinely "
             "attacker-accessible; do not use live RPC, fork mode, external calls, or real credentials. Test multi-call "
             "sequences and persistent state where relevant. Include useful before/after balance and storage assertions. "
-            "Return {\"test\":\"full Solidity source\"}."
+            "Include a control test for a representative invalid action that should be rejected where applicable. Inspect actual controls rather than assuming they exist; investigate missing checks, alternate paths, attacker-influenced configuration/state, and multi-stage compositions. Preserve unrelated target protections and never impersonate privileged actors unless the privilege is genuinely attacker-accessible. If a control is suspected to be attacker-manipulable, demonstrate the attacker-reachable mechanism. Return {\"test\":\"full Solidity source\"}."
         )
         variants = []
         previous_test, previous_output = "", ""
