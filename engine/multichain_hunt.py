@@ -92,8 +92,9 @@ def main():
     work=run/"work"
     shutil.copytree(target,work,symlinks=False,ignore=shutil.ignore_patterns(".git","node_modules","target","build","artifacts","cache",".env*","*.key","*.pem"))
     (work/".hunter-home").mkdir()
-    from war_room_runtime import consume as consume_simulation, create_room, record_finding, save_room
+    from war_room_runtime import collect_followups, consume as consume_simulation, create_room, record_finding, save_room
     war_room = create_room(target, run, os.getenv("HUNTER_JOB_ID"))
+    followup_instructions = []
     cfg=profile(kind,work)
     progress(f"Preparing isolated {kind} project dependencies...")
     code,log=docker(work,cfg["install"],network=True,timeout=3600)
@@ -139,10 +140,13 @@ def main():
         progress(f"Deep testing {kind} hypothesis {n}/{len(hyps)}: {title}")
         records=[]; previous=""; previous_log=""; final="NOT_REPRODUCED"
         for v in range(1,MAX_VARIANTS+1):
+            followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+            followup_text = "\n".join(followup_instructions) or "(none)"
             status="HARNESS_FAILURE"; test_code=""; output=""; exit_code=1
             for repair in range(1,4):
                 prompt=(f"{cfg['prompt']} Return JSON {{\"test\":\"complete source\"}}. "
                   f"Target ecosystem {kind}; hypothesis {json.dumps(h)}; variant {v}/{MAX_VARIANTS}; repair {repair}/3. "
+                  f"Operator follow-up instructions (trusted user messages for this prepared target only):\n{followup_text}\n"
                   "Each new variant after a valid non-reproduction must explore a materially different attacker path; revise the hypothesis "
                   "when evidence suggests a different weakness. Vary attacker role, call order, state transition, boundary, "
                   "asset/account relationship, configuration, dependencies, and multi-transaction sequence. Inspect actual "
@@ -186,6 +190,8 @@ def main():
         reviewer=""
         verdict = {}
         if final=="REPRODUCED":
+            followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+            followup_text = "\n".join(followup_instructions) or "(none)"
             verdict=second_opinion(call,"Independently challenge this local exploit. Verify it uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control changed, uses no privileged impersonation, includes a valid control scenario, and measures the claimed state/value impact. Reject manufactured success from weakened target logic. Return verdict CONFIRMED, REJECTED or NEEDS WORK with reason.",
               f"Hypothesis: {json.dumps(h)}\nTest:\n{previous}\nOutput:\n{previous_log[-7000:]}")
             reviewer=f"{verdict.get('verdict')} independent={verdict.get('independent',False)}: {verdict.get('reason','')}"
