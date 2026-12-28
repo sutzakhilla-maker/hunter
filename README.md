@@ -3,7 +3,7 @@
 Bug hunting assistant for programs you own or are authorised to test.
 
 - **Discovery:** protocols across blockchain ecosystems.
-- **Auditing:** Solana/Anchor uses the dedicated LiteSVM local exploit pipeline. Foundry EVM/Solidity projects use a dedicated local exploit engine with up to 10 materially distinct attack variants per hypothesis, Foundry execution, raw test artifacts, and an independent skeptic gate. Other ecosystems remain source-review-only until their own local runtime adapters are installed and validated.
+- **Auditing:** Solana/Anchor uses the dedicated LiteSVM local exploit pipeline. Foundry EVM/Solidity projects use a dedicated local exploit engine with up to 10 materially distinct attack variants per hypothesis, Foundry execution, raw test artifacts, and an independent skeptic gate. Hardhat, Sui Move, Aptos Move, Cosmos SDK Go and TON now have dedicated local test adapters; projects without a recognized local test harness remain source-review-only.
 - **Review:** every finding and patch needs a human check.
 
 ## Secrets
@@ -74,7 +74,7 @@ docker build -t hunter-sandbox engine
 python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
 ```
 
-For Foundry EVM repositories, `hunt.py` automatically routes to `engine/evm_hunt.py`. The sandbox image includes Foundry, and generated tests run with Docker networking disabled. The baseline `forge test` suite must pass before exploit hypotheses are tested. Generated attack tests and raw logs are saved under the run directory. A candidate is only eligible for confirmation when the sanity test passes, the invariant test fails with `HUNTER_INVARIANT_BROKEN`, and an independent reviewer confirms attacker reachability and impact. Hardhat-only projects and non-EVM ecosystems do not yet receive this deep execution path.
+For Foundry EVM repositories, `hunt.py` automatically routes to `engine/evm_hunt.py`. The sandbox image includes Foundry, and generated tests run with Docker networking disabled. The baseline `forge test` suite must pass before exploit hypotheses are tested. Generated attack tests and raw logs are saved under the run directory. A candidate is only eligible for confirmation when the sanity test passes, the invariant test fails with `HUNTER_INVARIANT_BROKEN`, and an independent reviewer confirms attacker reachability and impact. Hardhat-only, Sui Move, Aptos Move, Cosmos SDK Go and TON projects are routed to `engine/multichain_hunt.py`. It prepares dependencies in a disposable container, runs the ecosystem's existing baseline suite, then generates up to 10 materially distinct exploit-test variants per hypothesis and executes them offline. Test source and raw logs are preserved. Sui/Aptos require the matching CLI in the sandbox; the image attempts to install both. Cosmos uses the repository's Go test harness (not a full live-chain node), and TON uses the repository's Blueprint/Jest sandbox. A baseline failure or unavailable runtime stops the audit without a security conclusion. These adapters still need real sample-repository smoke tests before being treated as production-validated.
 
 ## OpenHands coding tasks from Hunter
 
