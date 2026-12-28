@@ -66,11 +66,40 @@ def load_skill(fingerprint):
         """, (fingerprint,)).fetchone()
     return dict(row) if row else None
 
-def save_validation(fingerprint, evidence_ref, reviewed_at):
+def record_validation(fingerprint, evidence_ref, reviewed_at):
+    """Atomically insert unique evidence and advance the authoritative skill counters.
+
+    Returns the updated skill, or None when this evidence was already recorded.
+    The row lock serializes concurrent validators across Hunter workers.
+    """
     with _connection() as conn:
-        conn.execute("""
+        skill = conn.execute("""
+            SELECT fingerprint,name,technique,state,evidence_count,independent_reviews,
+                   extract(epoch from updated_at)::bigint AS updated_at
+            FROM hunter_learning_skills WHERE fingerprint=%s FOR UPDATE
+        """, (fingerprint,)).fetchone()
+        if not skill:
+            raise KeyError("Unknown skill in Neon")
+        if skill["state"] in ("APPROVED", "DEPRECATED"):
+            return dict(skill)
+        inserted = conn.execute("""
             INSERT INTO hunter_learning_skill_validations
               (skill_fingerprint,evidence_ref,reviewed_at)
             VALUES (%s,%s,to_timestamp(%s))
             ON CONFLICT (skill_fingerprint,evidence_ref) DO NOTHING
-        """, (fingerprint, evidence_ref, reviewed_at))
+            RETURNING id
+        """, (fingerprint, evidence_ref, reviewed_at)).fetchone()
+        if not inserted:
+            return None
+        count = int(skill["evidence_count"]) + 1
+        reviews = int(skill["independent_reviews"]) + 1
+        state = "VALIDATED" if count >= 3 and reviews >= 3 else "EXPERIMENTAL"
+        row = conn.execute("""
+            UPDATE hunter_learning_skills
+            SET evidence_count=%s, independent_reviews=%s, state=%s,
+                updated_at=to_timestamp(%s)
+            WHERE fingerprint=%s
+            RETURNING fingerprint,name,technique,state,evidence_count,independent_reviews,
+                      extract(epoch from updated_at)::bigint AS updated_at
+        """, (count, reviews, state, reviewed_at, fingerprint)).fetchone()
+    return dict(row)
