@@ -20,4 +20,11 @@ def load():
                 notes += [row["content"] for row in json.loads(response.read() or "[]")]
         except (OSError, ValueError):
             pass
-    return "\n".join(notes)[:4000]
+    try:
+        from learning_core import retrieve_context
+        learned = retrieve_context(" ".join(notes), limit=6)
+        if learned:
+            notes.append(learned)
+    except (OSError, ValueError, ImportError):
+        pass
+    return "\\n".join(notes)[:7000]
