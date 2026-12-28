@@ -51,9 +51,13 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     evidence_path = run_dir / "daytona-evidence.json"
+    started_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
     if not os.getenv("DAYTONA_API_KEY"):
-        result = {"status": "not_configured", "provider": "daytona",
-                  "reason": "DAYTONA_API_KEY is unavailable in the trusted Codespaces worker."}
+        result = {"status": "not_configured", "provider": "daytona", "job_id": job_id,
+                  "command": argv, "network_policy": "block_all", "exit_code": None,
+                  "started_at": started_at,
+                  "reason": "DAYTONA_API_KEY is unavailable in the trusted Codespaces worker.",
+                  "finished_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
         evidence_path.write_text(json.dumps(result, indent=2))
         return result
 
@@ -96,8 +100,11 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
             "sanity and exploit assertions; this replay does not independently approve the finding."
         )
     except Exception as exc:
-        result = {"status": "inconclusive", "provider": "daytona",
-                  "error": f"{type(exc).__name__}: {str(exc)[:1000]}"}
+        result = {"status": "inconclusive", "provider": "daytona", "job_id": job_id,
+                  "command": argv, "network_policy": "block_all", "exit_code": None,
+                  "started_at": started_at,
+                  "error": f"{type(exc).__name__}: {str(exc)[:1000]}",
+                  "finished_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
     finally:
         if archive_path:
             archive_path.unlink(missing_ok=True)
