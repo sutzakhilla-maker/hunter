@@ -252,10 +252,18 @@ def main():
         daytona_replay = None
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             from daytona_verify import learning_note, replay_final_reproduction
-            daytona_replay = replay_final_reproduction(
-                work, ["bash", "-lc", run_test],
-                job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
-            )
+            try:
+                consume_simulation(war_room, run, environment="daytona_sandbox")
+            except RuntimeError as exc:
+                daytona_replay = {"status": "inconclusive", "provider": "daytona",
+                                  "reason": str(exc), "network_policy": "block_all",
+                                  "command": ["bash", "-lc", run_test]}
+                (run / "daytona-evidence.json").write_text(json.dumps(daytona_replay, indent=2))
+            else:
+                daytona_replay = replay_final_reproduction(
+                    work, ["bash", "-lc", run_test],
+                    job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+                )
             report.append("Daytona replay: " + json.dumps(daytona_replay, ensure_ascii=False)[:5000])
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             print("    reproduced, fixing...")
@@ -273,11 +281,23 @@ def main():
                     safe_write(work, name, text)
                 safe_write(work, test_rel, test)
                 progress("Running checks on the fix...")
+                try:
+                    consume_simulation(war_room, run, environment="local_validator")
+                except RuntimeError as exc:
+                    fix_out = str(exc)
+                    break
                 code, fix_out = docker(work, run_test)
                 if code == 0 and "test invariant ... ok" in fix_out and "test sanity ... ok" in fix_out:
-                    if baseline and docker(work, f"{build} && cargo test -p {pkg}")[0] != 0:
-                        fix_out = "The fix broke existing tests."
-                        continue
+                    if baseline:
+                        try:
+                            consume_simulation(war_room, run, environment="local_validator")
+                        except RuntimeError as exc:
+                            fix_out = str(exc)
+                            break
+                        regression_code, _ = docker(work, f"{build} && cargo test -p {pkg}")
+                        if regression_code != 0:
+                            fix_out = "The fix broke existing tests."
+                            continue
                     status = "reproduced and fixed (review the patch)"
                     patch = "".join("".join(difflib.unified_diff(
                         original[k].splitlines(True), v.splitlines(True), "a/" + k, "b/" + k))
