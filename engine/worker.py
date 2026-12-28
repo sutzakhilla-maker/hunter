@@ -135,6 +135,15 @@ def restore(name):
     if p.returncode:
         print("Restore failed:", (p.stdout + p.stderr)[-1000:])
 
+def persist_evidence_row(table, body):
+    try:
+        api(table, "POST", body=body)
+        return True
+    except Exception as exc:
+        print(f"Supabase evidence insert failed for {table}:", str(exc)[:250])
+        return False
+
+
 def persist_run_evidence(job, report_path, report_text):
     """Persist the audit report and any Daytona replay metadata to Supabase."""
     ident = str(job.get("id") or "")
@@ -149,7 +158,7 @@ def persist_run_evidence(job, report_path, report_text):
         "target_name": job.get("target_name", ""),
         "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    api("hunter_job_evidence", "POST", body={
+    persist_evidence_row("hunter_job_evidence", {
         "job_id": ident, "evidence_type": "audit_report",
         "status": "recorded", "title": "Hunter audit report",
         "artifact_path": payload["run_path"],
@@ -183,7 +192,7 @@ def persist_run_evidence(job, report_path, report_text):
         review_lines.append((verdict, line[:4000]))
     for verdict, notes in review_lines:
         reviewer = "independent_fix_reviewer" if notes.lower().startswith("fix reviewer:") else "independent_finding_reviewer"
-        api("hunter_independent_reviews", "POST", body={
+        persist_evidence_row("hunter_independent_reviews", {
             "job_id": ident, "reviewer": reviewer,
             "verdict": verdict, "notes": notes,
             "evidence": {"report_path": str(report_file.relative_to(ROOT))},
@@ -201,7 +210,7 @@ def persist_run_evidence(job, report_path, report_text):
         verdict = verification.get("verdict")
         if verdict not in {"verified", "not_verified", "inconclusive"}:
             verdict = "inconclusive"
-        api("hunter_fix_verifications", "POST", body={
+        persist_evidence_row("hunter_fix_verifications", {
             "job_id": ident, "finding_ref": verification.get("finding_ref"),
             "patch_ref": verification.get("patch_ref"),
             "original_reproducer_passed": bool(verification.get("original_reproducer_passed")),
@@ -223,7 +232,7 @@ def persist_run_evidence(job, report_path, report_text):
         replay_status = replay.get("status", "inconclusive")
         if replay_status not in {"executed", "not_configured", "inconclusive", "failed"}:
             replay_status = "inconclusive"
-        api("hunter_simulation_runs", "POST", body={
+        persist_evidence_row("hunter_simulation_runs", {
             "job_id": ident, "provider": replay.get("provider", "daytona"),
             "sandbox_id": replay.get("sandbox_id"),
             "target_name": job.get("target_name", ""),
