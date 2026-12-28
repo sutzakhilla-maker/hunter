@@ -7,7 +7,7 @@ from progress import report as progress
 from reviewer import second_opinion
 from guard import authorised, find_symlinks, is_anchor
 import lessons as taught
-import codemap, solver
+import artifacts, codemap, solver
 from sandbox import docker
 from llm_config import chat_config, complete, parse_json
 
@@ -266,6 +266,7 @@ def main():
     final_report = "\n".join(report + ([] if hyps else ["\nNo hypotheses."]))
     report_file = run / "report.md"
     report_file.write_text(final_report)
+    artifacts.save(run)
     save_run(
         run_key=run.name,
         target_name=target.name,

@@ -12,7 +12,7 @@ from llm_config import chat_config, complete, parse_json
 from progress import report as progress
 from reviewer import second_opinion
 from sandbox import docker
-import solver
+import artifacts, solver
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
@@ -180,6 +180,7 @@ def main():
         (run / "report.md").write_text("\n".join(report) + "\n")
 
     (run / "report.md").write_text("\n".join(report) + "\n")
+    artifacts.save(run)
     print(f"Done. {calls} model calls. Report: {run.relative_to(ROOT)}/report.md")
 
 
