@@ -1,9 +1,9 @@
-"""Runs only jobs carrying a server-issued Codespace grant.
+"""Runs local snapshot jobs only after a server-issued Codespace grant.
 Start in the Codespace: python3 engine/worker.py"""
 import json, os, re, secrets, signal, subprocess, sys, threading, time, urllib.parse, urllib.request
 from collections import deque
 from pathlib import Path
-from guard import authorised
+from guard import find_symlinks
 from repair import open_pr
 import lessons
 import approvals
@@ -120,7 +120,7 @@ def stream(args, on_step, timeout, stopped=None, pause_process=True):
     return p.returncode, "".join(tail), timed_out.is_set()
 
 def restore(name):
-    """Clone a target the owner already confirmed, for example in a new Codespace."""
+    """Restore a repository snapshot previously prepared by the user."""
     try:
         url = approvals.lookup(name)
     except (OSError, ValueError) as exc:
@@ -128,7 +128,7 @@ def restore(name):
         return
     if not url:
         return
-    print("Restoring previously approved target", name)
+    print("Restoring prepared local target", name)
     p = subprocess.run([sys.executable, "engine/research.py", "prepare", url, "--name", name],
                        cwd=ROOT, input=name + "\n", capture_output=True, text=True, timeout=600,
                        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
@@ -158,10 +158,16 @@ def run_job(job, on_progress=None):
         return train(job, instruction.split(":", 1)[-1].strip(), on_progress)
     is_self = name == "hunter-self"
     target = ROOT if is_self else ROOT / "targets" / name
-    if not is_self and not authorised(ROOT, target):
+    if not is_self and not target.is_dir():
         restore(name)
-    if not is_self and not authorised(ROOT, target):
-        return "rejected", f"targets/{name} is not authorised. Prepare it with the permission confirmation first."
+    if not is_self and not target.is_dir():
+        return "rejected", f"targets/{name} is not prepared. Prepare the repository snapshot first."
+    if not is_self:
+        if not target.resolve().is_relative_to((ROOT / "targets").resolve()):
+            return "rejected", "Target path is outside the local targets directory."
+        links = find_symlinks(target)
+        if links:
+            return "rejected", "Refusing target containing symlinks: " + ", ".join(links[:5])
     steps = []
 
     def on_step(message):

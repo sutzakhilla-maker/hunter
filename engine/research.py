@@ -1,4 +1,4 @@
-"""Hunter research tools: web discovery, page extraction and authorised repo intake.
+"""Hunter research tools: web discovery, page extraction and disposable public-repository intake.
 
 Keys are read only from the process environment. Search results and scraped pages
 are untrusted research data; they are never executed.
@@ -12,7 +12,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
 from pathlib import Path
 
 import approvals
@@ -123,7 +122,7 @@ def discover(topic, ecosystem, limit):
         except RuntimeError as exc:
             errors.append(f"{name}: {exc}")
     print(json.dumps({"topic": topic, "results": results, "provider_errors": errors,
-                      "note": "Only Solana/Anchor code is auditable. Check authorisation before cloning."}, indent=2))
+                      "note": "Public repositories can be cloned into disposable local snapshots. Supported ecosystems run local tests offline; no live target testing is implied."}, indent=2))
 
 
 def prepare(repo_url, name):
@@ -131,7 +130,7 @@ def prepare(repo_url, name):
         raise RuntimeError("Only a direct https://github.com/OWNER/REPO URL is accepted.")
     if not name or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
         raise RuntimeError("Target name must contain only letters, numbers, _ or - (max 48).")
-    print(f"You are confirming that you have permission to run a local code audit on {repo_url}.")
+    print(f"You are confirming Hunter may clone {repo_url} and run tests against a disposable local copy. No live system will be contacted.")
     if input(f"Type the target name ({name}) to confirm: ").strip() != name:
         raise RuntimeError("Not confirmed. Nothing was cloned.")
     targets = ROOT / "targets"
@@ -142,20 +141,13 @@ def prepare(repo_url, name):
     subprocess.run(["git", "clone", "--depth", "1", repo_url, str(target)], check=True)
     links = find_symlinks(target)
     if links:
-        raise RuntimeError("Cloned, but NOT authorised: the repo has symlinks: " + ", ".join(links[:5]))
-    scope_path = ROOT / "scope.json"
-    scope = json.loads(scope_path.read_text()) if scope_path.exists() else {"targets": []}
+        raise RuntimeError("Refusing the cloned repository because it contains symlinks: " + ", ".join(links[:5]))
     rel = str(target.relative_to(ROOT))
-    if any(x.get("path") == rel for x in scope.get("targets", [])):
-        raise RuntimeError("Target is already listed in scope.json.")
-    scope.setdefault("targets", []).append({"path": rel, "authorisation": "user", "repo": repo_url,
-                                     "confirmed": date.today().isoformat()})
-    scope_path.write_text(json.dumps(scope, indent=2) + "\n")
-    print(f"Cloned to {rel} and added to scope.json.")
+    print(f"Cloned to {rel} as a disposable local snapshot. Live-target access is not granted.")
     try:
         approvals.remember(name, repo_url)
     except (OSError, ValueError) as exc:
-        print("Could not save this approval for other Codespaces:", exc)
+        print("Could not save the prepared target for other Codespaces:", exc)
     if not any(is_anchor(m) for m in target.glob("programs/*/Cargo.toml")):
         from multichain_hunt import detect
         ecosystem = "EVM/Foundry" if (target / "foundry.toml").is_file() else detect(target)
@@ -168,14 +160,14 @@ def prepare(repo_url, name):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Hunter web research and authorised repository intake")
+    parser = argparse.ArgumentParser(description="Hunter web research and disposable repository intake")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("search", help="Search with Firecrawl and Brave")
     p.add_argument("query")
     p.add_argument("--limit", type=int, default=10)
     p = sub.add_parser("scrape", help="Extract a page as Markdown using Firecrawl")
     p.add_argument("url")
-    p = sub.add_parser("prepare", help="Clone a repository you are authorised to test and add it to scope.json")
+    p = sub.add_parser("prepare", help="Clone a public repository into a disposable local workspace for offline testing")
     p.add_argument("github_url")
     p.add_argument("--name", required=True)
     p = sub.add_parser("discover", help="Find protocols across blockchain ecosystems")

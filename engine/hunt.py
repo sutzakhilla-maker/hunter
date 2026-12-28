@@ -5,7 +5,7 @@ from pathlib import Path
 from persistence import save_run
 from progress import report as progress
 from reviewer import second_opinion
-from guard import authorised, find_symlinks, is_anchor
+from guard import find_symlinks, is_anchor
 import lessons as taught
 import artifacts, codemap, solver
 from sandbox import docker
@@ -47,8 +47,9 @@ def main():
     target = (ROOT / sys.argv[1]).resolve()
     instruction = sys.argv[2] if len(sys.argv) > 2 else "Audit all value-moving instructions."
     progress("Checking the repository...")
-    if not authorised(ROOT, target):
-        raise SystemExit("Not authorised in scope.json. Run research.py prepare, or add it with authorisation owner or bounty.")
+    if not target.is_dir() or not target.is_relative_to((ROOT / "targets").resolve()):
+        raise SystemExit("Target must be a local repository snapshot inside targets/.")
+    # Local sandbox tests do not contact the live target and do not require scope.json approval.
     links = find_symlinks(target)
     if links:
         raise SystemExit("Refusing target with symlinks (they could expose host files): " + ", ".join(links[:5]))
@@ -94,11 +95,19 @@ def main():
     have = toml.get("dev-dependencies", {})
     missing = [d for d in ("litesvm", "solana-sdk") if d not in have]
     add = f"cargo add -p {pkg} --dev {' '.join(missing)} && " if missing else ""
-    code, log = docker(work, f"{add}{build} && cargo test -p {pkg} --no-run", network=True, timeout=3600)
+    # Fetch packages before running any repository build scripts. The networked
+    # phase only edits dependency metadata and downloads sources; target code is
+    # compiled and executed later with Docker networking disabled.
+    code, log = docker(work, f"{add}cargo fetch --manifest-path {crate}/Cargo.toml", network=True, timeout=3600)
     if code:
-        progress("Dependency install or build failed.")
+        progress("Dependency download failed.")
         (run / "prepare.log").write_text(log)
-        raise SystemExit(f"Build failed. See {run}/prepare.log\n{log[-2000:]}")
+        raise SystemExit(f"Dependency download failed. See {run}/prepare.log\n{log[-2000:]}")
+    code, log = docker(work, f"{build} && cargo test -p {pkg} --no-run", network=False, timeout=3600)
+    if code:
+        progress("Offline build failed.")
+        (run / "prepare.log").write_text(log)
+        raise SystemExit(f"Offline build failed. See {run}/prepare.log\n{log[-2000:]}")
     progress("Running the tests...")
     baseline = docker(work, f"{build} && cargo test -p {pkg}")[0] == 0
     progress("Existing tests passed." if baseline else "Existing tests failed before any changes.")
