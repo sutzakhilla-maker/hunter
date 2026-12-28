@@ -8,9 +8,22 @@ Bug hunting assistant for programs you own or are authorised to test.
 
 ## Secrets
 
-Codespaces: `NVIDIA_API_KEY` (preferred; uses `nvidia/nemotron-3.5-super-vl-120b-a12b`, override with `NVIDIA_MODEL`), otherwise `INFERAFT_API_KEY` or `DEEPSEEK_API_KEY` fallback, `HUNTER_LLM_BASE_URL` (optional), `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+Codespaces: `NVIDIA_API_KEY` (preferred; uses `nvidia/nemotron-3.5-super-vl-120b-a12b`, override with `NVIDIA_MODEL`), otherwise `INFERAFT_API_KEY` or `DEEPSEEK_API_KEY` fallback, `HUNTER_LLM_BASE_URL` (optional), `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and (optional) `NEON_DATABASE_URL` for the learning store.
 
 Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNTER_AUTH_SECRET`. Set `HUNTER_AUTH_SECRET` to a unique random value of at least 32 characters. Keep all secrets server-side; never prefix them with `NEXT_PUBLIC_`.
+
+
+## Neon learning store
+
+Neon is reserved for reusable learning records: evidence-backed experiment outcomes and skill metadata/validation history. Supabase remains the operational database for accounts, conversations, jobs, approvals and app settings. Vercel Blob remains the private file/evidence-object store. Hunter's local SQLite learning cache and private Blob snapshots remain available as fallbacks; Neon failures do not stop an audit.
+
+To enable Neon on the Codespaces/worker environment:
+
+1. Apply `neon/migrations/001_hunter_learning.sql` to the `hunter-core` Neon database.
+2. Add the Neon connection string as the server-side secret `NEON_DATABASE_URL` in the worker/Codespaces environment. Require SSL; never commit or expose the value.
+3. Reinstall worker dependencies with `python -m pip install -r engine/requirements-hunt.txt` and restart the worker.
+
+When `NEON_DATABASE_URL` is absent, Hunter continues using its existing SQLite and private Blob learning paths. The Neon adapter mirrors compact learning records; it does not migrate Supabase conversations, users, jobs, or file objects.
 
 ## Google Authenticator (TOTP)
 
