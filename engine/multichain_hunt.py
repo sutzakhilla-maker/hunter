@@ -43,7 +43,7 @@ def detect(target):
 
 def profile(kind, work):
     if kind == "hardhat":
-        install = "npm ci --ignore-scripts=false" if (work/"package-lock.json").exists() else "npm install --ignore-scripts=false"
+        install = "npm ci --ignore-scripts" if (work/"package-lock.json").exists() else "npm install --ignore-scripts"
         return {"install":install,"baseline":"npx hardhat test","test":"npx hardhat test --no-compile",
           "test_path":"test/hunter-generated/hunter-exploit.spec.ts","language":"TypeScript/JavaScript",
           "prompt":"Write a complete Hardhat test file using the dependencies and deployment fixtures in this repo. Use ethers/chai APIs that match the installed Hardhat version. Deploy fresh local contracts or use existing fixtures. Do not use fork URLs, RPCs, private keys, or external services."}
@@ -68,9 +68,9 @@ def profile(kind, work):
           "prompt":"Write a complete Go _test.go file in the package containing the most relevant implementation. Use this module's actual types and existing test helpers; construct an in-memory app/context and synthetic accounts/coins. Exercise public message handlers and multi-message state transitions. No live RPC, real keys, external chain, or privileged attacker impersonation."}
     if kind == "ton":
         if (work/"package-lock.json").exists():
-            install="npm ci"
+            install="npm ci --ignore-scripts"
         else:
-            install="npm install"
+            install="npm install --ignore-scripts"
         testcmd="npx blueprint test" if (work/"blueprint.config.ts").exists() else "npm test -- --runInBand"
         return {"install":install,"baseline":testcmd,"test":testcmd,
           "test_path":"tests/hunter-exploit.spec.ts","language":"TypeScript",
@@ -97,6 +97,12 @@ def main():
     code,log=docker(work,cfg["install"],network=True,timeout=3600)
     (run/"install.log").write_text(log)
     if code: raise SystemExit(f"Dependency preparation failed ({code}); no security conclusion. See {run}/install.log")
+    if kind in {"hardhat", "ton"}:
+        # Fetch packages without running lifecycle hooks; execute hooks later
+        # inside the no-network sandbox so package scripts cannot call out.
+        code,hook_log=docker(work,"npm rebuild",network=False,timeout=1800)
+        (run/"install-hooks.log").write_text(hook_log)
+        if code: raise SystemExit(f"Offline dependency setup failed ({code}). See {run}/install-hooks.log")
     progress(f"Running baseline {kind} tests locally...")
     code,baseline=docker(work,cfg["baseline"],network=False,timeout=3600)
     (run/"baseline.log").write_text(baseline)
