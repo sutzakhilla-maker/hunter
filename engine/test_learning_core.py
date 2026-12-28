@@ -54,6 +54,42 @@ class LearningCoreTests(unittest.TestCase):
         self.assertTrue(any("/validations/" in path for path, _ in self.blob_writes))
         self.assertEqual(lc.approve_skill(fp, human_approved=True)["state"], "APPROVED")
 
+    def test_neon_validation_is_authoritative_and_approval_is_persisted(self):
+        class NeonFake:
+            def __init__(self):
+                self.skill = None
+                self.validations = set()
+                self.saved = []
+            def enabled(self): return True
+            def save_skill(self, skill): self.skill = dict(skill); self.saved.append(dict(skill))
+            def load_skill(self, fingerprint): return self.skill
+            def record_validation(self, fingerprint, evidence_ref, reviewed_at):
+                if evidence_ref in self.validations:
+                    return None
+                self.validations.add(evidence_ref)
+                self.skill["evidence_count"] += 1
+                self.skill["independent_reviews"] += 1
+                self.skill["state"] = ("VALIDATED" if self.skill["evidence_count"] >= 3
+                                       else "EXPERIMENTAL")
+                self.skill["updated_at"] = reviewed_at
+                return dict(self.skill)
+        fake = NeonFake()
+        old_neon = lc.neon_learning
+        lc.neon_learning = fake
+        try:
+            fp = lc.discover_skill("durable skill", "Check durable evidence")
+            for ref in ("n1", "n2", "n3"):
+                lc.validate_skill(fp, evidence_ref=ref, reproducible=True, independent_review=True)
+            self.assertEqual(lc.get_skill(fp)["evidence_count"], 3)
+            self.assertEqual(lc.get_skill(fp)["state"], "VALIDATED")
+            with self.assertRaises(ValueError):
+                lc.validate_skill(fp, evidence_ref="n2", reproducible=True, independent_review=True)
+            lc.approve_skill(fp, human_approved=True)
+            self.assertEqual(fake.skill["state"], "APPROVED")
+            self.assertEqual(fake.saved[-1]["state"], "APPROVED")
+        finally:
+            lc.neon_learning = old_neon
+
     def test_failed_or_unreviewed_evidence_does_not_promote(self):
         fp = lc.discover_skill("candidate", "A test technique")
         lc.validate_skill(fp, evidence_ref="unreviewed", reproducible=True, independent_review=False)
