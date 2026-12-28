@@ -39,8 +39,15 @@ def validate_source_archive(path: Path) -> None:
             if not (member.isfile() or member.isdir()):
                 raise ValueError("Daytona source archive may contain regular files and directories only.")
             lowered = [part.lower() for part in name.parts]
-            if any(part.startswith(".env") or part in {".git", ".npmrc", ".netrc", ".pypirc"}
-                   or part.endswith((".pem", ".key", ".keystore", ".jks"))
+            sensitive_parts = {
+                ".git", ".npmrc", ".netrc", ".pypirc", ".ssh", ".aws", ".azure",
+                ".kube", ".docker", ".terraform", ".secrets", "secrets", "credentials",
+                "wallets", ".git-credentials", "id_rsa", "id_ed25519", "id_ecdsa",
+                "id_dsa", "wallet.json", "terraform.tfstate", "terraform.tfstate.backup",
+            }
+            if any(part.startswith(".env") or part in sensitive_parts
+                   or part.endswith((".pem", ".key", ".keystore", ".jks", ".p12", ".pfx",
+                                     ".tfstate", ".secret", ".credentials", ".log", ".dump", ".backup"))
                    or part.startswith("credentials") or "keypair" in part for part in lowered):
                 raise ValueError("Sensitive file path rejected from Daytona source archive.")
             if member.size > 10 * 1024 * 1024:
