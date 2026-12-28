@@ -169,6 +169,14 @@ def main():
             reviewer_note = f"{check.get('verdict')}: {check.get('reason')} (independent={check.get('independent', False)})"
             if check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 final_status = "NEEDS_INDEPENDENT_VERIFICATION"
+        daytona_replay = None
+        if final_status == "REPRODUCED":
+            from daytona_verify import replay_final_reproduction
+            daytona_replay = replay_final_reproduction(
+                work, ["forge", "test", "--match-path", test_rel, "-vvvv"],
+                job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+            )
+            report.append("Daytona replay: " + json.dumps(daytona_replay, ensure_ascii=False)[:5000])
         record_learning(target=target.name, focus=instruction + " EVM Foundry",
                         hypothesis=title + " | " + str(hypothesis.get("invariant", "")),
                         result={"REPRODUCED":"reproduced", "NOT_REPRODUCED":"not reproduced",
