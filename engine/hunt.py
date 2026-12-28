@@ -55,8 +55,19 @@ def main():
     if os.getenv("PROGRAM"):
         manifests = [m for m in manifests if m.parent.name == os.environ["PROGRAM"]]
     if not manifests or not any(is_anchor(m) for m in manifests):
-        print("No Anchor program detected; routing to the general defensive source-review adapter.")
-        result = subprocess.run([sys.executable, "engine/general_audit.py", sys.argv[1], instruction], cwd=ROOT)
+        if (target / "foundry.toml").is_file():
+            print("Foundry project detected; routing to deep local EVM exploit testing.")
+            script = "engine/evm_hunt.py"
+        else:
+            from multichain_hunt import detect
+            ecosystem = detect(target)
+            if ecosystem:
+                print(f"{ecosystem} project detected; routing to deep local exploit testing.")
+                script = "engine/multichain_hunt.py"
+            else:
+                print("No execution adapter detected; routing to general source review (not exploit verification).")
+                script = "engine/general_audit.py"
+        result = subprocess.run([sys.executable, script, sys.argv[1], instruction], cwd=ROOT)
         raise SystemExit(result.returncode)
     manifests = [m for m in manifests if is_anchor(m)]
     progress("Looking through the project structure: " + ", ".join(m.parent.name for m in manifests[:5]))
