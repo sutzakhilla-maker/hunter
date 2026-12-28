@@ -8,10 +8,11 @@ from datetime import datetime, timezone
 import requests
 
 _disabled = False
+_warned = False
 
 
 def poll_job_messages(job_id: str | None) -> list[str]:
-    global _disabled
+    global _disabled, _warned
     if _disabled or not job_id or not re.fullmatch(r"[0-9a-f-]{36}", str(job_id), re.I):
         return []
     base = (os.getenv("SUPABASE_URL") or "").rstrip("/")
@@ -56,6 +57,7 @@ def poll_job_messages(job_id: str | None) -> list[str]:
                 messages.append(content[:4000])
         return messages
     except Exception as exc:
-        _disabled = True
-        print("Native job follow-up polling unavailable:", str(exc)[:200])
+        if not _warned:
+            print("Native job follow-up polling temporarily unavailable:", str(exc)[:200])
+            _warned = True
         return []
