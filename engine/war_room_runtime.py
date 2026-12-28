@@ -60,11 +60,17 @@ def record_finding(room: WarRoom, run_dir: str | Path, *, finding_id: str,
                    title: str, hypothesis: str, reproduced: bool, severity: str,
                    status: str, evidence: list[dict] | None = None,
                    review_status: str | None = None, review_notes: str = "") -> None:
-    room.add_finding(Finding(
-        finding_id=finding_id, title=title, hypothesis=hypothesis,
-        evidence=evidence or [], reproduced=reproduced,
-        severity=severity or "unknown", status=status,
-    ))
+    if finding_id in room.findings:
+        room.update_finding(
+            finding_id, title=title, hypothesis=hypothesis, reproduced=reproduced,
+            severity=severity or "unknown", status=status, evidence=evidence,
+        )
+    else:
+        room.add_finding(Finding(
+            finding_id=finding_id, title=title, hypothesis=hypothesis,
+            evidence=evidence or [], reproduced=reproduced,
+            severity=severity or "unknown", status=status,
+        ))
     if review_status:
         room.finding_decision(finding_id, ReviewStatus(review_status), review_notes)
     save_room(room, run_dir)
