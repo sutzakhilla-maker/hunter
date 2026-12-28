@@ -168,6 +168,14 @@ def main():
               f"Hypothesis: {json.dumps(h)}\nTest:\n{previous}\nOutput:\n{previous_log[-7000:]}")
             reviewer=f"{verdict.get('verdict')} independent={verdict.get('independent',False)}: {verdict.get('reason','')}"
             if verdict.get("verdict")!="CONFIRMED" or not verdict.get("independent",False): final="NEEDS_INDEPENDENT_VERIFICATION"
+        daytona_replay = None
+        if final == "REPRODUCED":
+            from daytona_verify import replay_final_reproduction
+            daytona_replay = replay_final_reproduction(
+                work, ["bash", "-lc", cfg["test"]],
+                job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+            )
+            report.append("Daytona replay: " + json.dumps(daytona_replay, ensure_ascii=False)[:5000])
         record_learning(target=target.name, focus=instruction + " " + kind,
                         hypothesis=title + " | " + str(h.get("invariant", "")),
                         result={"REPRODUCED":"reproduced", "NOT_REPRODUCED":"not reproduced",
