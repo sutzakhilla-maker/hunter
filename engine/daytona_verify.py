@@ -45,6 +45,20 @@ def _safe_member(path: Path) -> bool:
         return False
     return True
 
+def classify_replay_execution(result: dict) -> str:
+    """A command launch is not a valid replay if the toolchain/setup never ran."""
+    combined_output = (str(result.get("stdout", "")) + "\\n" + str(result.get("stderr", ""))).lower()
+    setup_markers = (
+        "command not found", "no such file or directory", "modulenotfounderror",
+        "cannot find module", "could not find cargo.toml", "failed to download",
+        "network is unreachable", "could not resolve host", "no such command",
+    )
+    setup_failed = result.get("exit_code") is None or result.get("exit_code") == 127 or any(
+        marker in combined_output for marker in setup_markers
+    )
+    return "inconclusive" if setup_failed else "executed"
+
+
 def replay_final_reproduction(work: str | Path, argv: list[str], *,
                               job_id: str, run_dir: str | Path,
                               timeout: int = 1800) -> dict:
@@ -100,17 +114,8 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
             raise ValueError("Prepared replay snapshot exceeds Daytona's 50 MB upload limit.")
         result = run_simulation(archive_path, argv, job_id, timeout)
         result["target_digest"] = digest.hexdigest()
-        combined_output = (str(result.get("stdout", "")) + "\\n" + str(result.get("stderr", ""))).lower()
-        setup_markers = (
-            "command not found", "no such file or directory", "modulenotfounderror",
-            "cannot find module", "could not find cargo.toml", "failed to download",
-            "network is unreachable", "could not resolve host", "no such command",
-        )
-        setup_failed = result.get("exit_code") is None or result.get("exit_code") == 127 or any(
-            marker in combined_output for marker in setup_markers
-        )
-        result["status"] = "inconclusive" if setup_failed else "executed"
-        if setup_failed:
+        result["status"] = classify_replay_execution(result)
+        if result["status"] == "inconclusive":
             result["reason"] = "Daytona did not reach a valid test execution; inspect setup/toolchain output."
         result["interpretation"] = (
             "Independent runtime replay only. Interpret exit code and logs against the original test's "
