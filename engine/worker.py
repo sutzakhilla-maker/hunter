@@ -160,7 +160,7 @@ def persist_run_evidence(job, report_path, report_text):
     for line in report_text.splitlines():
         lowered = line.lower()
         if not (lowered.startswith("skeptic:") or lowered.startswith("independent challenge:")
-                or lowered.startswith("independent review:")):
+                or lowered.startswith("independent review:") or lowered.startswith("fix reviewer:")):
             continue
         decision = line.split(":", 1)[1].strip().upper()
         if decision.startswith("CONFIRMED"):
@@ -183,6 +183,29 @@ def persist_run_evidence(job, report_path, report_text):
             "status": verdict, "title": "Independent finding review",
             "artifact_path": str(report_file.relative_to(ROOT)),
             "payload": {"verdict": verdict, "notes": notes},
+        })
+    for verification_file in sorted(report_file.parent.glob("fix-verification_*.json")):
+        if verification_file.is_symlink() or not verification_file.is_file():
+            continue
+        verification = json.loads(verification_file.read_text())
+        verdict = verification.get("verdict")
+        if verdict not in {"verified", "not_verified", "inconclusive"}:
+            verdict = "inconclusive"
+        api("hunter_fix_verifications", "POST", body={
+            "job_id": ident, "finding_ref": verification.get("finding_ref"),
+            "patch_ref": verification.get("patch_ref"),
+            "original_reproducer_passed": bool(verification.get("original_reproducer_passed")),
+            "regressions_passed": bool(verification.get("regressions_passed")),
+            "patch_scope_matches": bool(verification.get("patch_scope_matches")),
+            "independent_review_passed": bool(verification.get("independent_review_passed")),
+            "verdict": verdict,
+            "evidence": verification,
+        })
+        api("hunter_job_evidence", "POST", body={
+            "job_id": ident, "evidence_type": "fix_verification",
+            "status": verdict, "title": "Proposed fix verification",
+            "artifact_path": str(verification_file.relative_to(ROOT)),
+            "payload": verification,
         })
     replay_file = report_file.parent / "daytona-evidence.json"
     if replay_file.is_file() and not replay_file.is_symlink():
