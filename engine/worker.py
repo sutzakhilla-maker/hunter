@@ -329,7 +329,7 @@ def run_job(job, on_progress=None):
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         if p.returncode:
             return "failed", (p.stdout + p.stderr)[-2000:]
-        return "done", f"targets/{name} is ready. Now ask: Run a local audit on target {name} using OpenHands: what to check."
+        return "done", f"targets/{name} is ready. Start a Hunter-native audit of target {name} with a clear security question. Use the separate OpenHands task tool only when you want coding, debugging, or a proposed patch."
     if instruction.startswith("TRAIN "):
         if job.get("grant") != "once" or name != "training":
             return "rejected", "Training needs a fresh Allow once approval."
