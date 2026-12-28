@@ -229,6 +229,13 @@ def main():
         test = variant_test
         out = variant_output
         verdict, patch, check = "", "", {}
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
+            reproduced=status == "reproduced", severity=str(h.get("severity", "unknown")),
+            status=status, evidence=[{"stage": "local_test", "command": run_test,
+                                      "variants": len(variant_records), "output_tail": out[-3000:]}],
+        )
         if status == "reproduced":
             progress("Found something worth checking. Getting a second review...")
             check = second_opinion(call, docs("SKEPTIC.md", "SAFETY.md"),
@@ -251,8 +258,7 @@ def main():
             war_room, run, finding_id=f"hypothesis_{n}", title=title,
             hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
             reproduced=status == "reproduced", severity=str(h.get("severity", "unknown")),
-            status=status, evidence=[{"command": run_test, "variants": len(variant_records),
-                                      "output_tail": out[-3000:]}],
+            status=status, evidence=[{"stage": "independent_review", "notes": verdict}],
             review_status=finding_review, review_notes=verdict,
         )
         daytona_replay = None
