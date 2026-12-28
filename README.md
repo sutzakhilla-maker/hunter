@@ -70,15 +70,15 @@ python3 engine/research.py discover lending --ecosystem sui
 
 A search result is not permission to test it.
 
-## Authorise a target
+## Prepare a target for local sandbox testing
 
 ```bash
 python3 engine/research.py prepare https://github.com/OWNER/REPO --name demo
 ```
 
-## Saved approvals and backup models
+## Prepared targets and backup models
 
-Confirmed targets are also saved in `hunter_approved_targets`, so a new Codespace clones them again when a job needs them. Delete a row to withdraw it (and remove it from `scope.json`). If a model is busy, slow or retired, Hunter moves to the next one: NVIDIA (`NVIDIA_MODEL`, then `NVIDIA_BACKUP_MODEL`), Inferaft, DeepSeek.
+Prepared repository names and clone URLs are saved in `hunter_approved_targets`, so a new Codespace can restore the local snapshot when a job needs it. This is a restore list, not permission to interact with a live target. Hunter's audit adapters run against disposable local copies with network disabled during tests. If a model is busy, slow or retired, Hunter moves to the next one: NVIDIA (`NVIDIA_MODEL`, then `NVIDIA_BACKUP_MODEL`), Inferaft, DeepSeek.
 
 ## Audit
 
@@ -101,7 +101,7 @@ python3 -m pip install -r engine/requirements-openhands.txt
 
 The Codespace Docker engine must be available. The worker uses `NVIDIA_API_KEY` first, then `INFERAFT_API_KEY` when configured, otherwise `DEEPSEEK_API_KEY`. Optional settings: `OPENHANDS_MODEL`, `OPENHANDS_BASE_URL`, `OPENHANDS_SERVER_IMAGE`, and `HUNTER_LLM_BASE_URL`.
 
-After preparing an authorised target and starting `python3 engine/worker.py`, request a task in Hunter chat using this format:
+After preparing a public repository snapshot and starting `python3 engine/worker.py`, request a task in Hunter chat using this format:
 
 ```
 Run a local audit on target demo using OpenHands: inspect the withdrawal flow, add regression tests for access-control edge cases, and report any changes.
@@ -123,7 +123,7 @@ Hunter uses the configured OpenAI-compatible model provider for reasoning and Op
 4. Ask naturally: `Run a local audit on target demo focusing on withdrawals`, or use `/audit demo Focus on withdrawals`.
 5. Hunter displays **Allow once**, **Allow always**, and **Decline** before a job can access the Codespace. Persistent permission can be revoked in the workspace header.
 
-Codespace access defaults to denied. Public research (for example, `Audit Binance`) remains passive and does not request Codespace access. The worker independently requires a server-issued grant and checks `scope.json` before local code analysis. A public search result or company name is never treated as permission to probe a live system.
+Codespace access defaults to denied. Public research (for example, `Audit Binance`) remains passive and does not request Codespace access. The worker independently requires a server-issued Codespace grant, checks that the target is a local snapshot under `targets/`, and rejects symlinks. This grant authorizes use of your Codespace worker; it does not authorize or enable live-target interaction. A public search result or company name is never treated as permission to probe a live system.
 
 ## Limits
 
