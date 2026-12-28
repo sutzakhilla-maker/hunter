@@ -13,7 +13,7 @@ from llm_config import chat_config, complete, parse_json
 ROOT = Path(__file__).resolve().parent.parent
 HUNT_MODEL = chat_config()["model"]
 MAX_CALLS = int(os.getenv("MAX_CALLS", "60"))
-MAX_ATTACK_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "5"))))
+MAX_ATTACK_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
 calls = 0
 
 def docs(*names):
