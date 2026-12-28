@@ -153,7 +153,7 @@ def persist_run_evidence(job, report_path, report_text):
         "job_id": ident, "evidence_type": "audit_report",
         "status": "recorded", "title": "Hunter audit report",
         "artifact_path": payload["run_path"],
-        "blob_pathname": "runs/" + report_file.parent.name + "/report.md",
+        "blob_pathname": None,
         "payload": payload,
     })
     replay_file = report_file.parent / "daytona-evidence.json"
