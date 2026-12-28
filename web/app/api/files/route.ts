@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     const hash = Buffer.from(digest).toString("hex");
     const pathname = `hunter-uploads/${hash}/${safeName(file.name)}`;
-    const stored = await put(pathname, new Blob([bytes], { type: file.type }), {
+    const stored = await put(pathname, new Blob([new Uint8Array(bytes)], { type: file.type }), {
       access: "private", addRandomSuffix: true, token: process.env.BLOB_READ_WRITE_TOKEN
     });
     const extractedText = await extractText(bytes, file.type);
