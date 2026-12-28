@@ -176,6 +176,14 @@ def main():
             final_status = "NOT_REPRODUCED"
 
         locally_reproduced = final_status == "REPRODUCED"
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{index}", title=title,
+            hypothesis=json.dumps(hypothesis, ensure_ascii=False)[:5000],
+            reproduced=locally_reproduced, severity=str(hypothesis.get("severity", "unknown")),
+            status=final_status, evidence=[{"stage": "local_test",
+                                            "command": ["forge", "test", "--match-path", test_rel, "-vvvv"],
+                                            "variants": len(variants), "output_tail": previous_output[-3000:]}],
+        )
         reviewer_note = ""
         check = {}
         if final_status == "REPRODUCED":
@@ -192,8 +200,7 @@ def main():
             war_room, run, finding_id=f"hypothesis_{index}", title=title,
             hypothesis=json.dumps(hypothesis, ensure_ascii=False)[:5000],
             reproduced=locally_reproduced, severity=str(hypothesis.get("severity", "unknown")),
-            status=final_status, evidence=[{"command": ["forge", "test", "--match-path", test_rel, "-vvvv"],
-                                            "variants": len(variants), "output_tail": previous_output[-3000:]}],
+            status=final_status, evidence=[{"stage": "independent_review", "notes": reviewer_note}],
             review_status=finding_review, review_notes=reviewer_note,
         )
         daytona_replay = None
