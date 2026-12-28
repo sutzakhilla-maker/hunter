@@ -4,7 +4,7 @@ import os
 import urllib.request
 
 
-def load():
+def load(query=""):
     url = os.getenv("SUPABASE_URL", "").rstrip("/")
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
     if not url or not key:
@@ -22,9 +22,9 @@ def load():
             pass
     try:
         from learning_core import retrieve_context
-        learned = retrieve_context(" ".join(notes), limit=6)
+        learned = retrieve_context(query + " " + " ".join(notes), limit=6)
         if learned:
             notes.append(learned)
     except (OSError, ValueError, ImportError):
         pass
-    return "\\n".join(notes)[:7000]
+    return "\n".join(notes)[:7000]
