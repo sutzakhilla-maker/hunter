@@ -99,10 +99,19 @@ def stream(args, on_step, timeout, stopped=None, pause_process=True):
         threading.Thread(target=watch, daemon=True).start()
     try:
         for line in p.stdout:
-            if line.startswith(marker):
-                on_step(json.loads(line[len(marker):]))
-            else:
+            if not line.startswith(marker):
                 tail.append(line)
+                continue
+            # Another thread's output can land on the same line as a progress message.
+            text = line[len(marker):]
+            try:
+                message, end = json.JSONDecoder().raw_decode(text)
+            except ValueError:
+                tail.append(text)
+                continue
+            on_step(message)
+            if text[end:].strip():
+                tail.append(text[end:])
         p.wait()
     finally:
         timer.cancel()
