@@ -55,8 +55,15 @@ def profile(kind, work):
           "test_path":"tests/hunter_exploit_tests.move","language":"Aptos Move",
           "prompt":"Write a complete Aptos Move test module compatible with this package. Use #[test] with signer accounts created via signer::, aptos_framework::account or existing test helpers; use local framework resources only. Do not assume admin signer is attacker."}
     if kind == "cosmos":
+        candidates = [p for p in work.rglob("*.go") if not p.name.endswith("_test.go")
+                      and not any(x in {"vendor", "node_modules", ".git"} for x in p.parts)]
+        counts = {}
+        for p in candidates: counts[p.parent] = counts.get(p.parent, 0) + 1
+        package_dir = max(counts, key=counts.get) if counts else work
+        rel_dir = package_dir.relative_to(work)
+        test_path = str(rel_dir / "hunter_exploit_test.go") if str(rel_dir) != "." else "hunter_exploit_test.go"
         return {"install":"go mod download","baseline":"go test ./...","test":"go test ./... -count=1",
-          "test_path":"hunter_exploit_test.go","language":"Go",
+          "test_path":test_path,"language":"Go",
           "prompt":"Write a complete Go _test.go file in the package containing the most relevant implementation. Use this module's actual types and existing test helpers; construct an in-memory app/context and synthetic accounts/coins. Exercise public message handlers and multi-message state transitions. No live RPC, real keys, external chain, or privileged attacker impersonation."}
     if kind == "ton":
         if (work/"package-lock.json").exists():
