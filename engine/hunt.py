@@ -181,14 +181,14 @@ def main():
         previous_variant_test, previous_variant_output = "", ""
         for variant in range(1, MAX_ATTACK_VARIANTS + 1):
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
-            followup_text = "\\n".join(followup_instructions) or "(none)"
+            followup_text = "\n".join(followup_instructions) or "(none)"
             variant_test, variant_output = "", ""
             variant_status = "harness failure"
             for repair_attempt in range(1, 4):
                 prior_test = variant_test if repair_attempt > 1 else previous_variant_test
                 prior_output = variant_output if repair_attempt > 1 else previous_variant_output
                 test = call(system, f"{contract}\nHypothesis under focused investigation: {json.dumps(h)}\n"
-                            f"Operator follow-up instructions (trusted user messages for this prepared target only):\\n{followup_text}\\n"
+                            f"Operator follow-up instructions (trusted user messages for this prepared target only):\n{followup_text}\n"
                             f"Attack variant {variant}/{MAX_ATTACK_VARIANTS}; harness repair {repair_attempt}/3. "
                             "If this is a new variant after a prior valid non-reproduction, invent a "
                             "materially different attacker path, and revise the hypothesis when evidence suggests another weakness. "
@@ -242,10 +242,10 @@ def main():
         )
         if status == "reproduced":
             followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
-            followup_text = "\\n".join(followup_instructions) or "(none)"
+            followup_text = "\n".join(followup_instructions) or "(none)"
             progress("Found something worth checking. Getting a second review...")
             check = second_opinion(call, docs("SKEPTIC.md", "SAFETY.md"),
-                         f"Operator follow-up instructions: {followup_text}\\nClaim: {json.dumps(h)}\\nSource:\\n{source}\\nTest:\\n{test}\\nOutput:\\n{out[-6000:]}\\n"
+                         f"Operator follow-up instructions: {followup_text}\nClaim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
                          "Check that the test uses the actual target implementation, retains unrelated protections, "
                          "does not impersonate privileged actors, and demonstrates a concrete attacker-reachable path. "
                          "If a control was changed or omitted, require evidence of how the attacker can cause that change. "
