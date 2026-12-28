@@ -25,14 +25,15 @@ def second_opinion(fallback, system, user):
                         {"model": os.getenv("HUNTER_CLAUDE_MODEL", "claude-opus-5-6"), "max_tokens": 16000,
                          "system": system_json, "messages": [{"role": "user", "content": user}]})
             result = _parse("".join(b.get("text", "") for b in data["content"] if b["type"] == "text"))
-            return {**result, "reason": "(Claude) " + str(result.get("reason", ""))}
+            return {**result, "reason": "(Claude) " + str(result.get("reason", "")), "reviewer": os.getenv("HUNTER_CLAUDE_MODEL", "claude-opus-5-6"), "independent": True}
         if os.getenv("OPENAI_API_KEY"):
             data = _ask("https://api.openai.com/v1/chat/completions",
                         {"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
                         {"model": os.getenv("HUNTER_OPENAI_MODEL", "gpt-6.3-astra"), "max_completion_tokens": 16000,
                          "messages": [{"role": "system", "content": system_json}, {"role": "user", "content": user}]})
             result = _parse(data["choices"][0]["message"]["content"])
-            return {**result, "reason": "(ChatGPT) " + str(result.get("reason", ""))}
+            return {**result, "reason": "(ChatGPT) " + str(result.get("reason", "")), "reviewer": os.getenv("HUNTER_OPENAI_MODEL", "gpt-6.3-astra"), "independent": True}
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         print("Second reviewer unavailable, using the normal model:", exc)
-    return fallback(system, user)
+    result = fallback(system, user)
+    return {**result, "reason": "(primary-model fallback; not independent) " + str(result.get("reason", "")), "reviewer": "primary model fallback", "independent": False}
