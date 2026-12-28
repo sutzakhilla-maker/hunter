@@ -88,6 +88,8 @@ def main():
                     ignore=shutil.ignore_patterns(".git", "target", "node_modules", ".env*", "*keypair*.json"))
     (work / ".h").mkdir()
     atexit.register(shutil.rmtree, work, ignore_errors=True)
+    from war_room_runtime import consume as consume_simulation, create_room, record_finding, record_fix, save_room
+    war_room = create_room(target, run, os.getenv("HUNTER_JOB_ID"))
 
     crate = manifests[0].parent.relative_to(target)
     toml = tomllib.loads(manifests[0].read_text())
@@ -189,6 +191,11 @@ def main():
                 for name, text in original.items():
                     safe_write(work, name, text)
                 safe_write(work, test_rel, test)
+                try:
+                    consume_simulation(war_room, run, environment="local_validator")
+                except RuntimeError as exc:
+                    variant_status, out, code = "budget exhausted", str(exc), 125
+                    break
                 code, out = docker(work, run_test)
                 variant_test, variant_output = test, out
                 sane = "test sanity ... ok" in out
@@ -208,14 +215,14 @@ def main():
             if variant_status == "reproduced":
                 status = "reproduced"
                 break
-            if variant_status == "harness failure":
+            if variant_status in {"harness failure", "budget exhausted"}:
                 status = "test could not be built or run"
                 break
             status = "not reproduced"
             previous_variant_test, previous_variant_output = variant_test, variant_output
         test = variant_test
         out = variant_output
-        verdict, patch = "", ""
+        verdict, patch, check = "", "", {}
         if status == "reproduced":
             progress("Found something worth checking. Getting a second review...")
             check = second_opinion(call, docs("SKEPTIC.md", "SAFETY.md"),
@@ -230,6 +237,18 @@ def main():
                 status = "rejected by skeptic"
             elif check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 status = "needs independent verification"
+        finding_review = None
+        if check:
+            finding_review = ("approved" if check.get("verdict") == "CONFIRMED" and check.get("independent", False)
+                              else "rejected" if check.get("verdict") == "REJECTED" else "needs_more_evidence")
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
+            reproduced=status == "reproduced", severity=str(h.get("severity", "unknown")),
+            status=status, evidence=[{"command": run_test, "variants": len(variant_records),
+                                      "output_tail": out[-3000:]}],
+            review_status=finding_review, review_notes=verdict,
+        )
         daytona_replay = None
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             from daytona_verify import learning_note, replay_final_reproduction
@@ -294,6 +313,16 @@ def main():
                           " independent=" + str(bool(fix_check.get("independent", False))) +
                           ": " + str(fix_check.get("reason", ""))[:1200])
             report.append("Fix verification: " + fix_verification["verdict"])
+            record_fix(
+                war_room, run, fix_id=f"fix_{n}", finding_id=f"hypothesis_{n}",
+                summary="Proposed remediation for " + title,
+                patch_ref=fix_verification["patch_ref"], verdict=fix_verification["verdict"],
+                regression_passed=fix_verification["regressions_passed"],
+                exploit_no_longer_reproduces=fix_verification["original_reproducer_passed"],
+                patch_scope_matches=fix_verification["patch_scope_matches"],
+                review_verdict=str(fix_check.get("verdict", "")),
+                reviewer_notes=fix_verification["review_notes"],
+            )
             status = ("reproduced; fix patch verified" if fix_verification["verdict"] == "verified"
                       else "reproduced; fix patch not verified")
         (work / test_rel).unlink(missing_ok=True)
@@ -345,6 +374,7 @@ def main():
     final_report = "\n".join(report + ([] if hyps else ["\nNo hypotheses."]))
     report_file = run / "report.md"
     report_file.write_text(final_report)
+    save_room(war_room, run)
     artifacts.save(run)
     save_run(
         run_key=run.name,
