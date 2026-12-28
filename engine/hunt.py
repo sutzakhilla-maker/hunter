@@ -176,11 +176,12 @@ def main():
                 test = call(system, f"{contract}\nHypothesis under focused investigation: {json.dumps(h)}\n"
                             f"Attack variant {variant}/{MAX_ATTACK_VARIANTS}; harness repair {repair_attempt}/3. "
                             "If this is a new variant after a prior valid non-reproduction, invent a materially "
-                            "different attacker path against the SAME suspected weakness. Explore different "
-                            "account substitutions, signer roles, transaction ordering, repeated calls, "
-                            "cross-instruction sequences, timing, and boundary values. Do not merely change "
-                            "the prose or repeat the same sequence. If the previous output shows a compile or "
-                            f"setup failure, repair that harness instead.\nSource:\n{source}\n"
+                            "materially different attacker path, and revise the hypothesis when evidence suggests another weakness. "
+                            "Explore account substitutions, signer roles, transaction ordering, repeated calls, "
+                            "cross-instruction sequences, timing, configuration/state manipulation, dependency "
+                            "interactions, and boundary values. Never remove target defenses merely to force success; "
+                            "if the hypothesis requires changing a control, show the attacker-reachable mechanism. "
+                            "If output shows a compile or setup failure, repair the harness instead.\nSource:\n{source}\n"
                             f"Previous test:\n{prior_test}\nPrevious output:\n{prior_output[-6000:]}")["test"]
                 for name, text in original.items():
                     safe_write(work, name, text)
