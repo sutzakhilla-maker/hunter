@@ -165,6 +165,12 @@ def main():
 
     for n, h in enumerate(hyps, 1):
         title = str(h.get("title", "untitled"))
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000], reproduced=False,
+            severity=str(h.get("severity", "unknown")), status="hypothesis",
+            evidence=[{"stage": "hypothesis_generated"}],
+        )
         print(f"[{n}/{len(hyps)}] testing: {title}")
         progress(f"Writing and running a test for issue {n} of {len(hyps)}...")
         test_rel = f"{crate}/tests/hunt_{n}.rs"
