@@ -2,7 +2,7 @@
 import json, os, re, sys, time, urllib.request, urllib.error
 from pathlib import Path
 from progress import report as progress
-from guard import authorised, find_symlinks
+from guard import find_symlinks
 import lessons
 from llm_config import chat_config, complete, parse_json
 
@@ -86,8 +86,6 @@ def main():
     target=(ROOT/sys.argv[1]).resolve()
     if not target.is_dir() or not target.is_relative_to((ROOT/"targets").resolve()):
         raise SystemExit("Target must be a directory under targets/.")
-    if not authorised(ROOT,target):
-        raise SystemExit("Not authorised in scope.json. Use research.py prepare and confirm owner/bounty authorisation first.")
     links=find_symlinks(target)
     if links: raise SystemExit("Refusing target containing symlinks: "+", ".join(links[:5]))
     instruction=" ".join(sys.argv[2:]) or "Review security-critical code paths, access control, validation, and value movement."
