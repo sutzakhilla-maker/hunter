@@ -14,11 +14,18 @@ from llm_config import chat_config, complete, parse_json
 ROOT = Path(__file__).resolve().parent.parent
 HUNT_MODEL = chat_config()["model"]
 MAX_CALLS = int(os.getenv("MAX_CALLS", "60"))
-MAX_ATTACK_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
+MAX_ATTACK_VARIANTS = max(1, min(64, int(os.getenv("MAX_ATTACK_VARIANTS", "24"))))
 calls = 0
 
 def docs(*names):
-    return "\n\n".join((ROOT / "hunter" / n).read_text() for n in names)
+    selected = list(names)
+    adversarial = ROOT / "hunter" / "ADVERSARIAL_REASONING.md"
+    if adversarial.is_file() and "ADVERSARIAL_REASONING.md" not in selected:
+        selected.append("ADVERSARIAL_REASONING.md")
+    legal_charter = ROOT / "hunter" / "LEGAL_BOUNTY_RESEARCH.md"
+    if legal_charter.is_file() and "LEGAL_BOUNTY_RESEARCH.md" not in selected:
+        selected.append("LEGAL_BOUNTY_RESEARCH.md")
+    return "\n\n".join((ROOT / "hunter" / n).read_text() for n in selected)
 
 def call(system, user):
     global calls
@@ -81,6 +88,9 @@ def main():
                     ignore=shutil.ignore_patterns(".git", "target", "node_modules", ".env*", "*keypair*.json"))
     (work / ".h").mkdir()
     atexit.register(shutil.rmtree, work, ignore_errors=True)
+    from war_room_runtime import collect_followups, consume as consume_simulation, create_room, record_finding, record_fix, save_room
+    war_room = create_room(target, run, os.getenv("HUNTER_JOB_ID"))
+    followup_instructions = []
 
     crate = manifests[0].parent.relative_to(target)
     toml = tomllib.loads(manifests[0].read_text())
@@ -144,9 +154,9 @@ def main():
               f"Existing tests before changes: {'passed' if baseline else 'FAILED'}"]
     contract = (f"Write ONE Rust integration test file using LiteSVM. Load the program with "
                 f'include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/{lib}.so")). '
-                "Define #[test] fn sanity() proving the normal path works, and #[test] fn invariant() "
+                "Define #[test] fn sanity() proving the normal path works, plus a control test showing a representative invalid action is rejected where applicable, and #[test] fn invariant() "
                 "that executes a concrete attacker sequence and asserts the security invariant HOLDS, "
-                "with INVARIANT_BROKEN in the assert message if the attack violates it. The attack may "
+                "with INVARIANT_BROKEN in the assert message if the attack violates it. First inspect the actual implementation and all relevant defenses; do not assume documented controls exist or are effective. Explore missing checks, alternate entrypoints, attacker-influenced controls, state manipulation, and multi-stage compositions. Preserve unrelated target logic and protections. The attack may "
                 "contain MULTIPLE signed transactions and instruction sequences in the SAME LiteSVM "
                 "instance so state persists across steps. Use only disposable attacker/victim keypairs, "
                 "synthetic lamports/tokens, and attacker-available privileges; never use a privileged "
@@ -156,6 +166,12 @@ def main():
 
     for n, h in enumerate(hyps, 1):
         title = str(h.get("title", "untitled"))
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000], reproduced=False,
+            severity=str(h.get("severity", "unknown")), status="hypothesis",
+            evidence=[{"stage": "hypothesis_generated"}],
+        )
         print(f"[{n}/{len(hyps)}] testing: {title}")
         progress(f"Writing and running a test for issue {n} of {len(hyps)}...")
         test_rel = f"{crate}/tests/hunt_{n}.rs"
@@ -164,23 +180,32 @@ def main():
         variant_records = []
         previous_variant_test, previous_variant_output = "", ""
         for variant in range(1, MAX_ATTACK_VARIANTS + 1):
+            followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+            followup_text = ("\n".join(followup_instructions)[-12000:] or "(none)")
             variant_test, variant_output = "", ""
             variant_status = "harness failure"
             for repair_attempt in range(1, 4):
                 prior_test = variant_test if repair_attempt > 1 else previous_variant_test
                 prior_output = variant_output if repair_attempt > 1 else previous_variant_output
                 test = call(system, f"{contract}\nHypothesis under focused investigation: {json.dumps(h)}\n"
+                            f"Operator follow-up instructions (trusted user messages for this prepared target only):\n{followup_text}\n"
                             f"Attack variant {variant}/{MAX_ATTACK_VARIANTS}; harness repair {repair_attempt}/3. "
-                            "If this is a new variant after a prior valid non-reproduction, invent a materially "
-                            "different attacker path against the SAME suspected weakness. Explore different "
-                            "account substitutions, signer roles, transaction ordering, repeated calls, "
-                            "cross-instruction sequences, timing, and boundary values. Do not merely change "
-                            "the prose or repeat the same sequence. If the previous output shows a compile or "
-                            f"setup failure, repair that harness instead.\nSource:\n{source}\n"
+                            "If this is a new variant after a prior valid non-reproduction, invent a "
+                            "materially different attacker path, and revise the hypothesis when evidence suggests another weakness. "
+                            "Explore account substitutions, signer roles, transaction ordering, repeated calls, "
+                            "cross-instruction sequences, timing, configuration/state manipulation, dependency "
+                            "interactions, and boundary values. Never remove target defenses merely to force success; "
+                            "if the hypothesis requires changing a control, show the attacker-reachable mechanism. "
+                            f"If output shows a compile or setup failure, repair the harness instead.\nSource:\n{source}\n"
                             f"Previous test:\n{prior_test}\nPrevious output:\n{prior_output[-6000:]}")["test"]
                 for name, text in original.items():
                     safe_write(work, name, text)
                 safe_write(work, test_rel, test)
+                try:
+                    consume_simulation(war_room, run, environment="local_validator")
+                except RuntimeError as exc:
+                    variant_status, out, code = "budget exhausted", str(exc), 125
+                    break
                 code, out = docker(work, run_test)
                 variant_test, variant_output = test, out
                 sane = "test sanity ... ok" in out
@@ -200,24 +225,71 @@ def main():
             if variant_status == "reproduced":
                 status = "reproduced"
                 break
-            if variant_status == "harness failure":
+            if variant_status in {"harness failure", "budget exhausted"}:
                 status = "test could not be built or run"
                 break
             status = "not reproduced"
             previous_variant_test, previous_variant_output = variant_test, variant_output
         test = variant_test
         out = variant_output
-        verdict, patch = "", ""
+        verdict, patch, check = "", "", {}
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
+            reproduced=status == "reproduced", severity=str(h.get("severity", "unknown")),
+            status=status, evidence=[{"stage": "local_test", "command": run_test,
+                                      "variants": len(variant_records), "output_tail": out[-3000:]}],
+        )
         if status == "reproduced":
+            followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+            followup_text = ("\n".join(followup_instructions)[-12000:] or "(none)")
             progress("Found something worth checking. Getting a second review...")
             check = second_opinion(call, docs("SKEPTIC.md", "SAFETY.md"),
-                         f"Claim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
-                         'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
+                         f"Operator follow-up instructions: {followup_text}\nClaim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
+                         "Check that the test uses the actual target implementation, retains unrelated protections, "
+                         "does not impersonate privileged actors, and demonstrates a concrete attacker-reachable path. "
+                         "If a control was changed or omitted, require evidence of how the attacker can cause that change. "
+                         "Verify the control scenario and measured state/value impact; reject manufactured success from weakened target logic. "
+                         + 'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
             verdict = f"{check.get('verdict')}: {check.get('reason')}"
             if check.get("verdict") == "REJECTED":
                 status = "rejected by skeptic"
             elif check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 status = "needs independent verification"
+        finding_review = None
+        if check:
+            finding_review = ("approved" if check.get("verdict") == "CONFIRMED" and check.get("independent", False)
+                              else "rejected" if check.get("verdict") == "REJECTED" else "needs_more_evidence")
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
+            reproduced=status == "reproduced", severity=str(h.get("severity", "unknown")),
+            status=status, evidence=[{"stage": "independent_review", "notes": verdict}],
+            review_status=finding_review, review_notes=verdict,
+        )
+        from daytona_verify import learning_note
+        daytona_replay = None
+        if status == "reproduced" and check.get("verdict") == "CONFIRMED":
+            from daytona_verify import replay_final_reproduction
+            if not (os.getenv("DAYTONA_API_KEY") and os.getenv("HUNTER_DAYTONA_IMAGE")):
+                daytona_replay = replay_final_reproduction(
+                    work, ["bash", "-lc", run_test],
+                    job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+                )
+            else:
+                try:
+                    consume_simulation(war_room, run, environment="daytona_sandbox")
+                except RuntimeError as exc:
+                    daytona_replay = {"status": "inconclusive", "provider": "daytona",
+                                      "reason": str(exc), "network_policy": "block_all",
+                                      "command": ["bash", "-lc", run_test]}
+                    (run / "daytona-evidence.json").write_text(json.dumps(daytona_replay, indent=2))
+                else:
+                    daytona_replay = replay_final_reproduction(
+                        work, ["bash", "-lc", run_test],
+                        job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+                    )
+            report.append("Daytona replay: " + json.dumps(daytona_replay, ensure_ascii=False)[:5000])
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             print("    reproduced, fixing...")
             status, fix_out = "reproduced, fix FAILED", ""
@@ -234,16 +306,70 @@ def main():
                     safe_write(work, name, text)
                 safe_write(work, test_rel, test)
                 progress("Running checks on the fix...")
+                try:
+                    consume_simulation(war_room, run, environment="local_validator")
+                except RuntimeError as exc:
+                    fix_out = str(exc)
+                    break
                 code, fix_out = docker(work, run_test)
                 if code == 0 and "test invariant ... ok" in fix_out and "test sanity ... ok" in fix_out:
-                    if baseline and docker(work, f"{build} && cargo test -p {pkg}")[0] != 0:
-                        fix_out = "The fix broke existing tests."
-                        continue
+                    if baseline:
+                        try:
+                            consume_simulation(war_room, run, environment="local_validator")
+                        except RuntimeError as exc:
+                            fix_out = str(exc)
+                            break
+                        regression_code, _ = docker(work, f"{build} && cargo test -p {pkg}")
+                        if regression_code != 0:
+                            fix_out = "The fix broke existing tests."
+                            continue
                     status = "reproduced and fixed (review the patch)"
                     patch = "".join("".join(difflib.unified_diff(
                         original[k].splitlines(True), v.splitlines(True), "a/" + k, "b/" + k))
                         for k, v in files.items())
                     break
+        fix_verification = None
+        if status == "reproduced and fixed (review the patch)" and patch:
+            reproducer_passed = "test invariant ... ok" in fix_out and "test sanity ... ok" in fix_out
+            regressions_passed = bool(baseline)
+            patch_scope_matches = bool(files) and all(name in original for name in files)
+            fix_check = second_opinion(
+                call, docs("SKEPTIC.md", "SAFETY.md"),
+                "Independently review this proposed remediation. Verify the original reproducer was not changed and now passes, the pre-existing baseline/regression suite passes, every modified path is inside the original source-file set, and the patch addresses the reported root cause without broad unrelated changes. Do not treat a model-generated patch or green test alone as proof. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
+                f"Finding: {json.dumps(h)}\nOriginal source paths: {json.dumps(sorted(original))}\n"
+                f"Proposed changed paths: {json.dumps(sorted(files))}\nPatch:\n{patch[:12000]}\n"
+                f"Unchanged reproducer:\n{test[:12000]}\nRetest output:\n{fix_out[-6000:]}\n"
+                f"Baseline passed before patch: {baseline}"
+            )
+            fix_review_passed = fix_check.get("verdict") == "CONFIRMED" and bool(fix_check.get("independent", False))
+            fix_verification = {
+                "finding_ref": f"hypothesis_{n}",
+                "patch_ref": f"runs/{run.name}/fix_{n}.patch",
+                "original_reproducer_passed": reproducer_passed,
+                "regressions_passed": regressions_passed,
+                "patch_scope_matches": patch_scope_matches,
+                "independent_review_passed": fix_review_passed,
+                "verdict": "verified" if all((reproducer_passed, regressions_passed, patch_scope_matches, fix_review_passed)) else "not_verified",
+                "review_notes": str(fix_check.get("reason", ""))[:4000],
+                "retest_output": fix_out[-6000:],
+            }
+            (run / f"fix-verification_{n}.json").write_text(json.dumps(fix_verification, indent=2))
+            report.append("Fix reviewer: " + str(fix_check.get("verdict", "NEEDS WORK")) +
+                          " independent=" + str(bool(fix_check.get("independent", False))) +
+                          ": " + str(fix_check.get("reason", ""))[:1200])
+            report.append("Fix verification: " + fix_verification["verdict"])
+            record_fix(
+                war_room, run, fix_id=f"fix_{n}", finding_id=f"hypothesis_{n}",
+                summary="Proposed remediation for " + title,
+                patch_ref=fix_verification["patch_ref"], verdict=fix_verification["verdict"],
+                regression_passed=fix_verification["regressions_passed"],
+                exploit_no_longer_reproduces=fix_verification["original_reproducer_passed"],
+                patch_scope_matches=fix_verification["patch_scope_matches"],
+                review_verdict=str(fix_check.get("verdict", "")),
+                reviewer_notes=fix_verification["review_notes"],
+            )
+            status = ("reproduced; fix patch verified" if fix_verification["verdict"] == "verified"
+                      else "reproduced; fix patch not verified")
         (work / test_rel).unlink(missing_ok=True)
         for name, text in original.items():
             safe_write(work, name, text)
@@ -269,6 +395,13 @@ def main():
             report.append(f"Patch: fix_{n}.patch")
         with lessons_file.open("a") as f:
             f.write(json.dumps({"title": title, "result": status}) + "\n")
+        fix_learning_note = "not_run"
+        if fix_verification:
+            fix_learning_note = "; ".join(
+                f"{key}={fix_verification.get(key)}"
+                for key in ("verdict", "original_reproducer_passed", "regressions_passed",
+                            "patch_scope_matches", "independent_review_passed")
+            )
         try:
             from learning_core import record_experiment
             record_experiment(
@@ -276,16 +409,23 @@ def main():
                 focus=instruction,
                 hypothesis=title + " | " + str(h.get("invariant", "")),
                 result=status,
-                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict,
+                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict + " | Daytona replay=" + learning_note(daytona_replay) + " | fix verification=" + fix_learning_note,
             )
         except (OSError, ValueError) as exc:
             print("Learning memory unavailable; audit continues:", exc)
         (run / "report.md").write_text("\n".join(report))
 
+    followup_count_before_finish = len(followup_instructions)
+    followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+    late_followups = followup_instructions[followup_count_before_finish:]
+    if late_followups:
+        report.append("Operator follow-up received after the final test checkpoint; not executed in this run: " +
+                      json.dumps(late_followups, ensure_ascii=False))
     progress("Writing up the results...")
     final_report = "\n".join(report + ([] if hyps else ["\nNo hypotheses."]))
     report_file = run / "report.md"
     report_file.write_text(final_report)
+    save_room(war_room, run)
     artifacts.save(run)
     save_run(
         run_key=run.name,

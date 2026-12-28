@@ -89,6 +89,7 @@ def _file_map(root: Path):
     return result
 
 
+
 def run_openhands(target: Path, instruction: str, progress=None, job_id: str | None = None) -> str:
     """Run the task, starting again on the next model if one fails."""
     candidates = openhands_candidates()
@@ -193,7 +194,9 @@ def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
                     "owner-authorised repository. Task: " + instruction + "\\n\\n"
                     "Do not test external live systems, access credentials, or modify files outside "
                     "/workspace/project. Do not commit, push, deploy, or change production settings. "
-                    "Run local tests only and report their actual results. Hunter independently reviews changes."
+                    "Run local tests only and report their actual results. Hunter independently reviews changes. " 
+                "Do not request or launch Daytona. Hunter controls simulation execution separately; " 
+                "your report is not test evidence and must distinguish hypotheses from reproduced results."
                 )
                 run_errors = []
                 def run_conversation():
@@ -208,7 +211,7 @@ def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
                 seen, verdict = set(), ""
                 # Self-repair learns from the real check output and tries again.
                 repairing = target == ROOT and instruction.startswith("fix this problem in Hunter")
-                for round_number in range(1, MAX_ROUNDS + 1):
+                for round_number in range(1, MAX_ROUNDS + 2):
                     while run_thread.is_alive() or paused:
                         rows = session_db("GET", "?job_id=eq." + job_id + "&select=status,terminal_command,terminal_request_id,agent_message,agent_message_id,agent_message_ack_id")
                         control = rows[0] if rows else {}
@@ -270,6 +273,8 @@ def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
                         time.sleep(1.5)
                     run_thread.join()
                     if not repairing:
+                        break
+                    if round_number >= MAX_ROUNDS:
                         break
                     say(f"Running the tests (attempt {round_number} of {MAX_ROUNDS})...")
                     check = workspace.execute_command(CHECKS, timeout=600)

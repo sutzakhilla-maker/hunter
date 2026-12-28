@@ -17,6 +17,10 @@ const definitions = [
   },
   {
     type: "function",
+    function: { name: "send_job_message", description: "Queue a follow-up instruction for the same paused native Hunter audit. Use only while the job is paused; the running engine consumes it at its next checkpoint after resume. Use send_openhands_message for OpenHands sessions.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, message: { type: "string", minLength: 1, maxLength: 4000 } }, required: ["job_id", "message"], additionalProperties: false } }
+  },
+  {
+    type: "function",
     function: { name: "openhands_terminal", description: "Run a command in the live OpenHands Docker workspace terminal. Pause the OpenHands agent first; commands are limited to the authorised disposable workspace.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, command: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["job_id", "command"], additionalProperties: false } }
   },
 
@@ -26,7 +30,11 @@ const definitions = [
   },
   {
     type: "function",
-    function: { name: "start_audit", description: "Queue and start an audit on a prepared local repository snapshot in the Hunter Codespace. Requires the user's Codespace job grant; local tests execute in an isolated no-network sandbox and do not contact the live target.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+    function: { name: "start_audit", description: "Queue a Hunter-native security investigation on a prepared local repository snapshot. The Codespaces worker routes it through the Solana, EVM, multichain, or general audit engine; OpenHands is reserved for explicit coding tasks. Requires the user's Codespace job grant; local tests run in isolated no-network sandboxes.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "start_openhands_task", description: "Queue an explicit OpenHands coding, debugging, or patch task in the prepared local repository snapshot. Use this for implementation work, not as the default security-audit engine. Requires the user's Codespace job grant.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
   },
   {
     type: "function",
@@ -89,10 +97,12 @@ const definitions = [
 
 const catalog = [
   { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
+  { name: "send_job_message", purpose: "Queue an instruction for a paused native Hunter audit and apply it at the next checkpoint after resume.", boundary: "Paused native jobs in the same conversation only; 4,000-character limit." },
   { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
-  { name: "start_audit", purpose: "Queue an OpenHands audit in the Codespace worker for a prepared local target.", boundary: "Requires a Codespace job grant and prepared local snapshot. Offline sandbox tests do not require target ownership approval; live-target interaction is not available." },
+  { name: "start_audit", purpose: "Queue a Hunter-native audit in the Codespaces worker for a prepared local target.", boundary: "Requires a Codespace job grant and prepared local snapshot. The worker selects the ecosystem audit engine; live-target interaction is not implicitly authorized." },
+  { name: "start_openhands_task", purpose: "Queue an explicit OpenHands coding or debugging task.", boundary: "Requires a Codespace job grant and prepared local snapshot. The agent workspace receives no infrastructure credentials; the trusted supervisor retains only the Supabase session-control access it needs." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
@@ -103,7 +113,7 @@ const catalog = [
   { name: "read_github_repository", purpose: "Read public GitHub source and documentation.", boundary: "No code execution; repository visibility is not testing authorization." }
 ];
 
-async function execute(name: string, raw: string, emit: Emit) {
+async function execute(name: string, raw: string, emit: Emit, conversationId?: string) {
   let args: Record<string, unknown>;
   try { args = JSON.parse(raw || "{}"); }
   catch { throw new Error("Tool arguments were not valid JSON."); }
@@ -115,6 +125,25 @@ async function execute(name: string, raw: string, emit: Emit) {
     const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=job_id,conversation_id,status,events,updated_at");
     if (!rows.length) throw new Error("No live OpenHands session exists for this job.");
     return rows[0];
+  }
+  if (name === "send_job_message") {
+    const id = args.job_id, message = args.message;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) ||
+        typeof message !== "string" || !message.trim() || message.length > 4000) {
+      throw new Error("Invalid native Hunter job follow-up.");
+    }
+    if (!conversationId) throw new Error("This chat has no linked Hunter conversation ID.");
+    const jobs = await memoryDb("hunter_jobs", "GET", "?id=eq." + encodeURIComponent(id) + "&select=id,status,target_name,conversation_id");
+    if (!jobs.length || jobs[0].conversation_id !== conversationId) throw new Error("Hunter job not found in this conversation.");
+    if (jobs[0].status !== "paused") throw new Error("Pause the Hunter job before sending a follow-up instruction.");
+    const sessions = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + encodeURIComponent(id) + "&select=job_id");
+    if (sessions.length) throw new Error("This job has an OpenHands session. Use send_openhands_message instead.");
+    const rows = await memoryDb("hunter_job_messages", "POST", "", {
+      job_id: id, content: message.trim(), status: "queued"
+    });
+    if (!rows.length) throw new Error("The follow-up was not saved. Check that the hunter_job_messages migration is applied.");
+    return { job_id: id, queued: true, message_id: rows[0].id,
+             note: "The same native Hunter process will consume this instruction at its next checkpoint after resume." };
   }
   if (name === "send_openhands_message") {
     const id = args.job_id, message = args.message;
@@ -141,15 +170,15 @@ async function execute(name: string, raw: string, emit: Emit) {
     throw new Error("OpenHands terminal command timed out.");
   }
 
-  if (name === "start_audit") {
+  if (name === "start_openhands_task") {
     const target = args.target_name, instruction = args.instruction;
     if (typeof target !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(target) ||
         typeof instruction !== "string" || instruction.trim().length < 5 || instruction.length > 500) {
-      throw new Error("Provide a prepared target name and a clear audit instruction (5–500 characters).");
+      throw new Error("Provide a prepared target name and a clear OpenHands task (5–500 characters).");
     }
     const access = await memoryDb("hunter_codespace_access", "GET", "?id=eq.1&select=mode");
     if (access[0]?.mode !== "always") {
-      throw new Error("Codespace access is not persistently enabled. Use /audit " + target + " " + instruction.trim() + " to request one-time approval, or enable Allow always in the workspace header.");
+      throw new Error("Codespace access is not persistently enabled. Enable Allow always in the workspace header before starting this task.");
     }
     const existing = await memoryDb("hunter_jobs", "GET",
       "?target_name=eq." + encodeURIComponent(target) + "&status=in.(queued,running,paused,awaiting_approval)&select=id&limit=1");
@@ -161,13 +190,43 @@ async function execute(name: string, raw: string, emit: Emit) {
       access_grant_type: "always"
     });
     const job = rows[0];
+    if (!job?.id) throw new Error("The OpenHands task could not be added to the Codespace queue.");
+    emit("Queued explicit OpenHands task " + job.id + " for targets/" + target + ".");
+    return { job_id: job.id, target, status: "queued",
+      execution: "The Codespaces worker will launch the isolated OpenHands coding workspace.",
+      authorization: "The OpenHands agent workspace receives the prepared local snapshot without infrastructure credentials. The trusted Codespaces supervisor uses Supabase only to maintain the job session." };
+  }
+
+  if (name === "start_audit") {
+    const target = args.target_name, instruction = args.instruction;
+    if (typeof target !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(target) ||
+        typeof instruction !== "string" || instruction.trim().length < 5 || instruction.length > 500) {
+      throw new Error("Provide a prepared target name and a clear audit instruction (5–500 characters).");
+    }
+    if (/\bOpenHands\s*:/i.test(instruction)) {
+      throw new Error("start_audit always uses Hunter's native security engines. Use start_openhands_task for explicit OpenHands coding work.");
+    }
+    const access = await memoryDb("hunter_codespace_access", "GET", "?id=eq.1&select=mode");
+    if (access[0]?.mode !== "always") {
+      throw new Error("Codespace access is not persistently enabled. Use /audit " + target + " " + instruction.trim() + " to request one-time approval, or enable Allow always in the workspace header.");
+    }
+    const existing = await memoryDb("hunter_jobs", "GET",
+      "?target_name=eq." + encodeURIComponent(target) + "&status=in.(queued,running,paused,awaiting_approval)&select=id&limit=1");
+    if (existing.length) throw new Error("This target already has an unfinished Hunter job (" + existing[0].id + "). Inspect or control that job instead of starting a duplicate.");
+    const rows = await memoryDb("hunter_jobs", "POST", "", {
+      target_name: target,
+      instruction: instruction.trim(),
+      status: "queued",
+      access_grant_type: "always"
+    });
+    const job = rows[0];
     if (!job?.id) throw new Error("The audit could not be added to the Codespace queue.");
-    emit("Queued OpenHands audit " + job.id + " for targets/" + target + ".");
+    emit("Queued Hunter audit " + job.id + " for targets/" + target + ".");
     return {
       job_id: job.id,
       target,
       status: "queued",
-      execution: "The Codespace worker will claim the job and launch an isolated OpenHands workspace.",
+      execution: "The Codespaces worker will route this job through Hunter's native audit engine; OpenHands remains available for explicit coding tasks.",
       authorization: "The worker validates the prepared local snapshot and symlink boundary. Tests run offline in a disposable sandbox; no live target is contacted."
     };
   }
@@ -348,7 +407,8 @@ export async function runAgentToolLoop(
   messages: Array<{ role: "user" | "assistant"; content: string }>,
   emit: Emit,
   maxRounds = 4,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  conversationId?: string
 ): Promise<string> {
   const complete = modelCaller(emit, signal);
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
@@ -382,7 +442,7 @@ export async function runAgentToolLoop(
       }
       const name = String(call.function?.name || "");
       const rawArgs = String(call.function?.arguments || "{}");
-      const consequential = new Set(["start_audit", "send_openhands_message", "openhands_terminal", "control_job"]);
+      const consequential = new Set(["start_audit", "send_openhands_message", "send_job_message", "openhands_terminal", "control_job"]);
       let result: unknown;
       if (consequential.has(name)) {
         emit("Checking that the proposed action matches your instruction and scope...");
@@ -393,7 +453,7 @@ export async function runAgentToolLoop(
           } else {
             emit("Action passed the intent and authorization check.");
             emit("Executing discovered tool: " + name);
-            result = await execute(name, rawArgs, emit);
+            result = await execute(name, rawArgs, emit, conversationId);
           }
         } catch (error) {
           result = { error: "Action blocked because its independent intent check could not complete: " + (error instanceof Error ? error.message : "unknown evaluator error") };

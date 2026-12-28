@@ -40,13 +40,13 @@ def job_status(ident):
 def cancelled(ident):
     return job_status(ident) not in ("running", "paused")
 
-def stream(args, on_step, timeout, stopped=None, pause_process=True):
+def stream(args, on_step, timeout, stopped=None, pause_process=True, env_extra=None, exclude_env=()):
     """Run the audit, forwarding its progress lines as they happen."""
     token = secrets.token_hex(12)
     marker, tail, timed_out = f"@@{token} ", deque(maxlen=300), threading.Event()
     p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          errors="replace", start_new_session=True,
-                         env={**{k: v for k, v in os.environ.items() if k != "HUNTER_REPAIR_TOKEN"}, "HUNTER_PROGRESS_TOKEN": token, "PYTHONUNBUFFERED": "1"})
+                         env={**{k: v for k, v in os.environ.items() if k != "HUNTER_REPAIR_TOKEN" and k not in set(exclude_env)}, **(env_extra or {}), "HUNTER_PROGRESS_TOKEN": token, "PYTHONUNBUFFERED": "1"})
 
     def kill():
         try:
@@ -135,6 +135,184 @@ def restore(name):
     if p.returncode:
         print("Restore failed:", (p.stdout + p.stderr)[-1000:])
 
+def persist_evidence_row(table, body):
+    try:
+        api(table, "POST", body=body)
+        return True
+    except Exception as exc:
+        print(f"Supabase evidence insert failed for {table}:", str(exc)[:250])
+        return False
+
+
+def persist_run_evidence(job, report_path, report_text):
+    """Persist the audit report and any Daytona replay metadata to Supabase."""
+    ident = str(job.get("id") or "")
+    if not ident:
+        return
+    report_file = (ROOT / report_path).resolve()
+    if not report_file.is_file() or not report_file.is_relative_to((ROOT / "runs").resolve()):
+        raise ValueError("Refusing to persist an evidence path outside runs/.")
+    payload = {
+        "run_path": str(report_file.relative_to(ROOT)),
+        "report_markdown": report_text[:70000],
+        "target_name": job.get("target_name", ""),
+        "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    persist_evidence_row("hunter_job_evidence", {
+        "job_id": ident, "evidence_type": "audit_report",
+        "status": "recorded", "title": "Hunter audit report",
+        "artifact_path": payload["run_path"],
+        "blob_pathname": None,
+        "payload": payload,
+    })
+    war_room_file = report_file.parent / "war-room.json"
+    if war_room_file.is_file() and not war_room_file.is_symlink():
+        war_room = json.loads(war_room_file.read_text())
+        persist_evidence_row("hunter_job_evidence", {
+            "job_id": ident, "evidence_type": "worker_event",
+            "status": "recorded", "title": "Attack / fix / reviewer war-room state",
+            "artifact_path": str(war_room_file.relative_to(ROOT)),
+            "payload": war_room,
+        })
+    review_lines = []
+    for line in report_text.splitlines():
+        lowered = line.lower()
+        if not (lowered.startswith("skeptic:") or lowered.startswith("independent challenge:")
+                or lowered.startswith("independent review:") or lowered.startswith("fix reviewer:")):
+            continue
+        decision = line.split(":", 1)[1].strip().upper()
+        if decision.startswith("CONFIRMED"):
+            verdict = "confirmed"
+        elif decision.startswith("REJECTED"):
+            verdict = "rejected"
+        elif decision.startswith(("NEEDS WORK", "NEEDS MORE EVIDENCE", "NEEDS_MORE_EVIDENCE")):
+            verdict = "needs_more_evidence"
+        else:
+            continue
+        review_lines.append((verdict, line[:4000]))
+    for verdict, notes in review_lines:
+        reviewer = "independent_fix_reviewer" if notes.lower().startswith("fix reviewer:") else "independent_finding_reviewer"
+        persist_evidence_row("hunter_independent_reviews", {
+            "job_id": ident, "reviewer": reviewer,
+            "verdict": verdict, "notes": notes,
+            "evidence": {"report_path": str(report_file.relative_to(ROOT))},
+        })
+        persist_evidence_row("hunter_job_evidence", {
+            "job_id": ident, "evidence_type": "independent_review",
+            "status": verdict, "title": "Independent finding review",
+            "artifact_path": str(report_file.relative_to(ROOT)),
+            "payload": {"verdict": verdict, "notes": notes},
+        })
+    for verification_file in sorted(report_file.parent.glob("fix-verification_*.json")):
+        if verification_file.is_symlink() or not verification_file.is_file():
+            continue
+        verification = json.loads(verification_file.read_text())
+        verdict = verification.get("verdict")
+        if verdict not in {"verified", "not_verified", "inconclusive"}:
+            verdict = "inconclusive"
+        persist_evidence_row("hunter_fix_verifications", {
+            "job_id": ident, "finding_ref": verification.get("finding_ref"),
+            "patch_ref": verification.get("patch_ref"),
+            "original_reproducer_passed": bool(verification.get("original_reproducer_passed")),
+            "regressions_passed": bool(verification.get("regressions_passed")),
+            "patch_scope_matches": bool(verification.get("patch_scope_matches")),
+            "independent_review_passed": bool(verification.get("independent_review_passed")),
+            "verdict": verdict,
+            "evidence": verification,
+        })
+        persist_evidence_row("hunter_job_evidence", {
+            "job_id": ident, "evidence_type": "fix_verification",
+            "status": verdict, "title": "Proposed fix verification",
+            "artifact_path": str(verification_file.relative_to(ROOT)),
+            "payload": verification,
+        })
+    replay_file = report_file.parent / "daytona-evidence.json"
+    if replay_file.is_file() and not replay_file.is_symlink():
+        replay = json.loads(replay_file.read_text())
+        replay_status = replay.get("status", "inconclusive")
+        if replay_status not in {"executed", "not_configured", "inconclusive", "failed"}:
+            replay_status = "inconclusive"
+        persist_evidence_row("hunter_simulation_runs", {
+            "job_id": ident, "provider": replay.get("provider", "daytona"),
+            "sandbox_id": replay.get("sandbox_id"),
+            "target_name": job.get("target_name", ""),
+            "target_digest": replay.get("target_digest"),
+            "command": replay.get("command", []),
+            "network_policy": replay.get("network_policy", "block_all"),
+            "status": replay_status, "exit_code": replay.get("exit_code"),
+            "started_at": replay.get("started_at"), "finished_at": replay.get("finished_at"),
+            "stdout": str(replay.get("stdout", ""))[-24000:],
+            "stderr": str(replay.get("stderr", ""))[-24000:],
+            "artifact_path": replay.get("artifact_archive"),
+            "blob_pathname": replay.get("blob_pathname"),
+            "error": replay.get("error") or replay.get("reason") or replay.get("blob_warning"),
+        })
+        persist_evidence_row("hunter_job_evidence", {
+            "job_id": ident, "evidence_type": "simulation_replay",
+            "status": replay_status, "title": "Daytona final-reproduction replay",
+            "artifact_path": replay.get("artifact_archive"),
+            "blob_pathname": replay.get("blob_pathname"),
+            "payload": replay,
+        })
+
+
+def persist_partial_evidence(job):
+    """Collect the last durable war-room/replay checkpoint when an engine stops early."""
+    ident = str(job.get("id") or "")
+    if not ident:
+        return
+    for war_room_file in (ROOT / "runs").glob("*/war-room.json"):
+        try:
+            if war_room_file.is_symlink() or not war_room_file.is_file():
+                continue
+            snapshot = json.loads(war_room_file.read_text())
+            if str(snapshot.get("job_id")) != ident:
+                continue
+            run_path = str(war_room_file.relative_to(ROOT))
+            persist_evidence_row("hunter_job_evidence", {
+                "job_id": ident, "evidence_type": "worker_event",
+                "status": "partial", "title": "Partial attack/fix/reviewer war-room checkpoint",
+                "artifact_path": run_path, "payload": snapshot,
+            })
+            replay_file = war_room_file.parent / "daytona-evidence.json"
+            if replay_file.is_file() and not replay_file.is_symlink():
+                replay = json.loads(replay_file.read_text())
+                status = replay.get("status", "inconclusive")
+                if status not in {"executed", "not_configured", "inconclusive", "failed"}:
+                    status = "inconclusive"
+                persist_evidence_row("hunter_simulation_runs", {
+                    "job_id": ident, "provider": replay.get("provider", "daytona"),
+                    "sandbox_id": replay.get("sandbox_id"), "target_name": job.get("target_name", ""),
+                    "target_digest": replay.get("target_digest"), "command": replay.get("command", []),
+                    "network_policy": replay.get("network_policy", "block_all"), "status": status,
+                    "exit_code": replay.get("exit_code"), "started_at": replay.get("started_at"),
+                    "finished_at": replay.get("finished_at"), "stdout": str(replay.get("stdout", ""))[-24000:],
+                    "stderr": str(replay.get("stderr", ""))[-24000:],
+                    "artifact_path": replay.get("artifact_archive"), "blob_pathname": replay.get("blob_pathname"),
+                    "error": replay.get("error") or replay.get("reason") or replay.get("blob_warning"),
+                })
+            for verification_file in sorted(war_room_file.parent.glob("fix-verification_*.json")):
+                if verification_file.is_symlink() or not verification_file.is_file():
+                    continue
+                verification = json.loads(verification_file.read_text())
+                verdict = verification.get("verdict")
+                if verdict not in {"verified", "not_verified", "inconclusive"}:
+                    verdict = "inconclusive"
+                persist_evidence_row("hunter_fix_verifications", {
+                    "job_id": ident, "finding_ref": verification.get("finding_ref"),
+                    "patch_ref": verification.get("patch_ref"),
+                    "original_reproducer_passed": bool(verification.get("original_reproducer_passed")),
+                    "regressions_passed": bool(verification.get("regressions_passed")),
+                    "patch_scope_matches": bool(verification.get("patch_scope_matches")),
+                    "independent_review_passed": bool(verification.get("independent_review_passed")),
+                    "verdict": verdict, "evidence": verification,
+                })
+            return
+        except (OSError, ValueError, KeyError) as exc:
+            print("Partial evidence collection failed:", str(exc)[:250])
+            return
+
+
 def run_job(job, on_progress=None):
     name, instruction = job.get("target_name", ""), job.get("instruction", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) or not instruction or len(instruction) > 500:
@@ -151,7 +329,7 @@ def run_job(job, on_progress=None):
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         if p.returncode:
             return "failed", (p.stdout + p.stderr)[-2000:]
-        return "done", f"targets/{name} is ready. Now ask: Run a local audit on target {name} using OpenHands: what to check."
+        return "done", f"targets/{name} is ready. Start a Hunter-native audit of target {name} with a clear security question. Use the separate OpenHands task tool only when you want coding, debugging, or a proposed patch."
     if instruction.startswith("TRAIN "):
         if job.get("grant") != "once" or name != "training":
             return "rejected", "Training needs a fresh Allow once approval."
@@ -197,7 +375,8 @@ def run_job(job, on_progress=None):
             [sys.executable, "engine/openhands_task.py", str(target), task[:4000], str(job["id"])],
             on_step, 4 * 3600,
             None,
-            pause_process=False
+            pause_process=False,
+            exclude_env={"DAYTONA_API_KEY", "BLOB_READ_WRITE_TOKEN", "NEON_DATABASE_URL", "GITHUB_TOKEN", "GH_TOKEN", "VERCEL_TOKEN"}
         )
         if timed_out:
             return "failed", with_activity("OpenHands audit timed out after four hours.", steps)
@@ -218,13 +397,27 @@ def run_job(job, on_progress=None):
 
     code, output, timed_out = stream([sys.executable, "engine/hunt.py", "targets/" + name, instruction],
                                      on_step, 4*3600,
-                                     (lambda: job_status(job["id"])) if job.get("id") else None)
+                                     (lambda: job_status(job["id"])) if job.get("id") else None,
+                                     env_extra={"HUNTER_JOB_ID": str(job.get("id") or "")})
     if timed_out:
+        try: persist_partial_evidence(job)
+        except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
         return "failed", with_activity("Audit timed out.", steps)
+    if job.get("id") and cancelled(job["id"]):
+        try: persist_partial_evidence(job)
+        except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
+        return "rejected", with_activity("Audit execution was stopped by a job cancellation request.", steps)
     found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)
     if code or not found:
+        try: persist_partial_evidence(job)
+        except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
         return "failed", with_activity(output[-3000:], steps)
-    return "done", with_activity((ROOT / found.group(1)).read_text(), steps)
+    report_text = (ROOT / found.group(1)).read_text()
+    try:
+        persist_run_evidence(job, found.group(1), report_text)
+    except Exception as exc:
+        print("Supabase evidence persistence failed; local/Blob evidence retained:", str(exc)[:300])
+    return "done", with_activity(report_text, steps)
 
 def train(job, topic, on_progress=None):
     """Practise in an empty, disposable workspace and keep what was learned."""
@@ -303,6 +496,13 @@ if __name__ == "__main__":
     if not any(os.getenv(k) for k in ("NVIDIA_API_KEY","INFERAFT_API_KEY","DEEPSEEK_API_KEY")):
         missing.append("NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY")
     if missing: raise SystemExit("Missing secrets: "+", ".join(missing))
+    daytona_ready = bool(os.getenv("DAYTONA_API_KEY") and os.getenv("HUNTER_DAYTONA_IMAGE"))
+    neon_ready = bool(os.getenv("NEON_DATABASE_URL"))
+    blob_ready = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
+    print("Integrations: Supabase=" + ("configured" if os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_ROLE_KEY") else "missing") +
+          "; Daytona=" + ("configured" if daytona_ready else "not configured (final replay will be recorded as not_configured)") +
+          "; Neon=" + ("connection string configured" if neon_ready else "local SQLite/Blob fallback") +
+          "; private Blob=" + ("token configured" if blob_ready else "not configured") + ".")
     print("Worker waiting for approved jobs. Ctrl+C to stop.")
     while True:
         try:

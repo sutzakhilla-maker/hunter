@@ -6,7 +6,7 @@ falls back to public access.
 import os
 from pathlib import Path
 
-SUFFIXES = {".md", ".log", ".rs", ".sol", ".test"}
+SUFFIXES = {".md", ".log", ".rs", ".sol", ".test", ".json", ".patch"}
 def _bounded_limit(name, default, ceiling):
     try:
         requested = int(os.getenv(name, str(default)))
@@ -38,8 +38,9 @@ def save(run, put=None):
         if put is None:
             from vercel.blob.sync import put_blob as put
         for path in run_files(run):
+            content_type = "application/json" if path.suffix == ".json" else "text/plain; charset=utf-8"
             put(f"runs/{run.name}/{path.relative_to(run).as_posix()}", path.read_bytes(),
-                access="private", content_type="text/plain; charset=utf-8", allow_overwrite=True)
+                access="private", content_type=content_type, allow_overwrite=True)
             saved += 1
         print(f"Blob: saved {saved} file(s).")
     except Exception as exc:  # storage is a copy; the local report is the original
