@@ -112,7 +112,7 @@ const catalog = [
   { name: "read_github_repository", purpose: "Read public GitHub source and documentation.", boundary: "No code execution; repository visibility is not testing authorization." }
 ];
 
-async function execute(name: string, raw: string, emit: Emit) {
+async function execute(name: string, raw: string, emit: Emit, conversationId?: string) {
   let args: Record<string, unknown>;
   try { args = JSON.parse(raw || "{}"); }
   catch { throw new Error("Tool arguments were not valid JSON."); }
@@ -131,8 +131,9 @@ async function execute(name: string, raw: string, emit: Emit) {
         typeof message !== "string" || !message.trim() || message.length > 4000) {
       throw new Error("Invalid native Hunter job follow-up.");
     }
-    const jobs = await memoryDb("hunter_jobs", "GET", "?id=eq." + encodeURIComponent(id) + "&select=id,status,target_name");
-    if (!jobs.length) throw new Error("Hunter job not found.");
+    if (!conversationId) throw new Error("This chat has no linked Hunter conversation ID.");
+    const jobs = await memoryDb("hunter_jobs", "GET", "?id=eq." + encodeURIComponent(id) + "&select=id,status,target_name,conversation_id");
+    if (!jobs.length || jobs[0].conversation_id !== conversationId) throw new Error("Hunter job not found in this conversation.");
     if (jobs[0].status !== "paused") throw new Error("Pause the Hunter job before sending a follow-up instruction.");
     const sessions = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + encodeURIComponent(id) + "&select=job_id");
     if (sessions.length) throw new Error("This job has an OpenHands session. Use send_openhands_message instead.");
@@ -405,7 +406,8 @@ export async function runAgentToolLoop(
   messages: Array<{ role: "user" | "assistant"; content: string }>,
   emit: Emit,
   maxRounds = 4,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  conversationId?: string
 ): Promise<string> {
   const complete = modelCaller(emit, signal);
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
