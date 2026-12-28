@@ -8,6 +8,7 @@ import "./chat.css";
 import "./ghost.css";
 import "./mobile.css";
 import "./bubbles.css";
+import { TranslationAction } from "./translation-action";
 
 type Message = { role: "user" | "assistant"; content: string; at?: number };
 type UploadedFile = { id: string; filename: string; mimeType: string; extractedText: string; size: number; downloadUrl?: string };
@@ -577,7 +578,7 @@ Private file ID: ${file.id}`;
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
-          {attachments.length > 0 && <div className="attachmentTray">{attachments.map(file => <div className="attachmentChip" key={file.id}><span>{file.mimeType.startsWith("image/") ? "▧" : "▤"}</span><span>{file.filename}</span><button type="button" onClick={() => setAttachments(old => old.filter(item => item.id !== file.id))} aria-label={"Remove " + file.filename}>×</button></div>)}</div>}
+          {attachments.length > 0 && <div className="attachmentTray">{attachments.map(file => <div className="attachmentChip" key={file.id}><span>{file.mimeType.startsWith("image/") ? "▧" : "▤"}</span><span>{file.filename}</span>{file.extractedText?.trim() && <TranslationAction text={file.extractedText} onTranslated={translated => setDraft(old => (old ? old + "\n\n" : "") + translated)} /> }<button type="button" onClick={() => setAttachments(old => old.filter(item => item.id !== file.id))} aria-label={"Remove " + file.filename}>×</button></div>)}</div>}
           <div className="composerRow"><form className={"composer" + (composerExpanded ? " expanded" : "")} onSubmit={send}>
             <input ref={imagePicker} type="file" accept="image/*" multiple hidden onChange={e => uploadFiles(e.target.files)} />
             <input ref={filePicker} type="file" accept=".pdf,.docx,.txt,.md,.csv,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv,application/json" multiple hidden onChange={e => uploadFiles(e.target.files)} />
