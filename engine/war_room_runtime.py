@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 
 try:
-    from .security_war_room import MAX_SIMULATIONS, WarRoom
+    from .security_war_room import MAX_SIMULATIONS, Finding, FixCandidate, ReviewStatus, WarRoom
     from .daytona_verify import _safe_member
 except ImportError:  # Scripts run directly from engine/ by the Codespaces worker.
-    from security_war_room import MAX_SIMULATIONS, WarRoom
+    from security_war_room import MAX_SIMULATIONS, Finding, FixCandidate, ReviewStatus, WarRoom
     from daytona_verify import _safe_member
 
 
@@ -60,7 +60,6 @@ def record_finding(room: WarRoom, run_dir: str | Path, *, finding_id: str,
                    title: str, hypothesis: str, reproduced: bool, severity: str,
                    status: str, evidence: list[dict] | None = None,
                    review_status: str | None = None, review_notes: str = "") -> None:
-    from security_war_room import Finding, ReviewStatus
     room.add_finding(Finding(
         finding_id=finding_id, title=title, hypothesis=hypothesis,
         evidence=evidence or [], reproduced=reproduced,
@@ -76,7 +75,6 @@ def record_fix(room: WarRoom, run_dir: str | Path, *, fix_id: str,
                verdict: str, regression_passed: bool,
                exploit_no_longer_reproduces: bool,
                patch_scope_matches: bool, reviewer_notes: str = "") -> None:
-    from security_war_room import FixCandidate, ReviewStatus
     room.add_fix(FixCandidate(
         fix_id=fix_id, finding_id=finding_id, summary=summary,
         patch_ref=patch_ref,
