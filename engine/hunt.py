@@ -186,7 +186,7 @@ def main():
                 prior_output = variant_output if repair_attempt > 1 else previous_variant_output
                 test = call(system, f"{contract}\nHypothesis under focused investigation: {json.dumps(h)}\n"
                             f"Attack variant {variant}/{MAX_ATTACK_VARIANTS}; harness repair {repair_attempt}/3. "
-                            "If this is a new variant after a prior valid non-reproduction, invent a materially "
+                            "If this is a new variant after a prior valid non-reproduction, invent a "
                             "materially different attacker path, and revise the hypothesis when evidence suggests another weakness. "
                             "Explore account substitutions, signer roles, transaction ordering, repeated calls, "
                             "cross-instruction sequences, timing, configuration/state manipulation, dependency "
