@@ -92,16 +92,3 @@ A report must pass this evidence lifecycle:
 7. **User-facing result:** every claim includes the tested revision, exact command, exit code, concise stdout/stderr evidence, artifact reference, and an explicit status: `reproduced`, `not_reproduced`, `inconclusive`, or `fix_verified`. Never convert an assumption or OpenHands statement into a confirmed bug.
 
 The current Daytona runner provides the isolated execution primitive and returns raw execution evidence. The end-to-end job orchestration, durable evidence record, trusted test-plan validation, independent result evaluator, and user-facing evidence panel still require implementation and tests. Do not describe this lifecycle as operational until those pieces are wired into `engine/worker.py` and verified.
-## Daytona simulation handoff
-
-The war-room simulation stage can use a disposable Daytona sandbox without moving Hunter's orchestration or AI reasoning out of Codespaces:
-
-1. Codespaces continues public-web research, explorer/API calls, session control and OpenHands orchestration.
-2. OpenHands requests an isolated run with a single `HUNTER_DAYTONA_RUN: ["pytest","-q"]` JSON argv marker when a local test needs the separate sandbox.
-3. The trusted Codespaces runner packages the current OpenHands workspace, validates the archive, and creates a fresh Daytona sandbox with `network_policy.block_all=true`.
-4. The prepared source is uploaded; the requested local command runs with a server-side execution timeout. The Daytona API key is never included in the archive, sandbox environment, or OpenHands container.
-5. Exit code, stdout, stderr and a capped artifact archive are returned to OpenHands as untrusted evidence. The sandbox is deleted after the run.
-
-Configure `DAYTONA_API_KEY` as a **Codespaces secret**. It is optional: without it, Hunter continues using its existing OpenHands Docker workspace. `HUNTER_DAYTONA_IMAGE` is optional and can name a prebuilt Daytona image containing compilers/test dependencies needed for offline runs. Since the sandbox has no outbound network, dependencies must already exist in that image or in the transferred source snapshot; Hunter must not try to download them during a simulation.
-
-The bridge accepts at most three Daytona requests per OpenHands task, limits each execution to 30 minutes, validates source archives, and never persists a sandbox. Returned artifacts are kept in the Codespaces `runs/` directory and, when the existing `BLOB_READ_WRITE_TOKEN` is configured, uploaded to the existing private Vercel Blob store. No new storage service is introduced. This is an execution bridge, not a second agent, AI provider, database, or always-on worker.
