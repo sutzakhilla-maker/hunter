@@ -93,16 +93,17 @@ def _file_map(root: Path):
 
 def _daytona_argv(response: str):
     """Parse one explicit, bounded request emitted by the OpenHands coordinator."""
-    match = re.search(r"^HUNTER_DAYTONA_RUN:\\s*(\\[[^\\n]{1,8000}\\])\\s*$", response or "", re.M)
-    if not match:
-        return None
-    try:
-        value = json.loads(match.group(1))
-    except ValueError as exc:
-        raise ValueError("Malformed HUNTER_DAYTONA_RUN JSON argv.") from exc
-    if not isinstance(value, list):
-        raise ValueError("HUNTER_DAYTONA_RUN must contain a JSON argv array.")
-    return value
+    for line in (response or "").splitlines():
+        if not line.startswith("HUNTER_DAYTONA_RUN:"):
+            continue
+        try:
+            value = json.loads(line.split(":", 1)[1].strip())
+        except ValueError as exc:
+            raise ValueError("Malformed HUNTER_DAYTONA_RUN JSON argv.") from exc
+        if not isinstance(value, list):
+            raise ValueError("HUNTER_DAYTONA_RUN must contain a JSON argv array.")
+        return value
+    return None
 
 
 def _run_daytona_handoff(workspace, job_id: str, response: str, say):
