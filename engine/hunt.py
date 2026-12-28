@@ -95,11 +95,19 @@ def main():
     have = toml.get("dev-dependencies", {})
     missing = [d for d in ("litesvm", "solana-sdk") if d not in have]
     add = f"cargo add -p {pkg} --dev {' '.join(missing)} && " if missing else ""
-    code, log = docker(work, f"{add}{build} && cargo test -p {pkg} --no-run", network=True, timeout=3600)
+    # Fetch packages before running any repository build scripts. The networked
+    # phase only edits dependency metadata and downloads sources; target code is
+    # compiled and executed later with Docker networking disabled.
+    code, log = docker(work, f"{add}cargo fetch --manifest-path {crate}/Cargo.toml", network=True, timeout=3600)
     if code:
-        progress("Dependency install or build failed.")
+        progress("Dependency download failed.")
         (run / "prepare.log").write_text(log)
-        raise SystemExit(f"Build failed. See {run}/prepare.log\n{log[-2000:]}")
+        raise SystemExit(f"Dependency download failed. See {run}/prepare.log\\n{log[-2000:]}")
+    code, log = docker(work, f"{build} && cargo test -p {pkg} --no-run", network=False, timeout=3600)
+    if code:
+        progress("Offline build failed.")
+        (run / "prepare.log").write_text(log)
+        raise SystemExit(f"Offline build failed. See {run}/prepare.log\\n{log[-2000:]}")
     progress("Running the tests...")
     baseline = docker(work, f"{build} && cargo test -p {pkg}")[0] == 0
     progress("Existing tests passed." if baseline else "Existing tests failed before any changes.")
