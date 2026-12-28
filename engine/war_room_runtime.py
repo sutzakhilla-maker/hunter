@@ -73,8 +73,8 @@ def record_finding(room: WarRoom, run_dir: str | Path, *, finding_id: str,
 def record_fix(room: WarRoom, run_dir: str | Path, *, fix_id: str,
                finding_id: str, summary: str, patch_ref: str,
                verdict: str, regression_passed: bool,
-               exploit_no_longer_reproduces: bool, review_verdict: str = "",
-               patch_scope_matches: bool, reviewer_notes: str = "") -> None:
+               exploit_no_longer_reproduces: bool, patch_scope_matches: bool,
+               review_verdict: str = "", reviewer_notes: str = "") -> None:
     room.add_fix(FixCandidate(
         fix_id=fix_id, finding_id=finding_id, summary=summary,
         patch_ref=patch_ref,
