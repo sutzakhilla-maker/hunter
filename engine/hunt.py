@@ -186,8 +186,8 @@ def main():
             verdict = f"{check.get('verdict')}: {check.get('reason')}"
             if check.get("verdict") == "REJECTED":
                 status = "rejected by skeptic"
-            elif check.get("verdict") != "CONFIRMED":
-                status = "needs further verification"
+            elif check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
+                status = "needs independent verification"
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             print("    reproduced, fixing...")
             status, fix_out = "reproduced, fix FAILED", ""
