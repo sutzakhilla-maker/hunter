@@ -153,6 +153,7 @@ def main():
                     safe_write(work, name, text)
                 safe_write(work, test_rel, test)
                 code, out = docker(work, run_test)
+                variant_test, variant_output = test, out
                 sane = "test sanity ... ok" in out
                 if sane and "test invariant ... FAILED" in out and "INVARIANT_BROKEN" in out:
                     variant_status = "reproduced"
