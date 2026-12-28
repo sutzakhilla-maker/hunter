@@ -11,7 +11,7 @@ _disabled = False
 _warned = False
 
 
-def poll_job_messages(job_id: str | None) -> list[str]:
+def poll_job_messages(job_id: str | None) -> list[dict]:
     global _disabled, _warned
     if _disabled or not job_id or not re.fullmatch(r"[0-9a-f-]{36}", str(job_id), re.I):
         return []
@@ -39,25 +39,37 @@ def poll_job_messages(job_id: str | None) -> list[str]:
             return []
         response.raise_for_status()
         rows = response.json()
-        messages = []
-        for row in rows if isinstance(rows, list) else []:
-            message_id = row.get("id")
-            content = str(row.get("content") or "").strip()
-            if not message_id or not content:
-                continue
-            updated = requests.patch(
+        return [
+            {"id": str(row.get("id")), "content": str(row.get("content") or "").strip()[:4000]}
+            for row in rows if isinstance(rows, list) and row.get("id") and str(row.get("content") or "").strip()
+        ]
+    except Exception as exc:
+        if not _warned:
+            print("Native job follow-up polling temporarily unavailable:", str(exc)[:200])
+            _warned = True
+        return []
+
+
+def acknowledge_job_messages(message_ids: list[str]) -> None:
+    base = (os.getenv("SUPABASE_URL") or "").rstrip("/")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
+    if not base or not key:
+        return
+    headers = {
+        "apikey": key, "Authorization": "Bearer " + key,
+        "Content-Type": "application/json", "Prefer": "return=representation",
+    }
+    for message_id in message_ids:
+        try:
+            response = requests.patch(
                 base + "/rest/v1/hunter_job_messages",
                 params={"id": "eq." + str(message_id), "status": "eq.queued"},
                 headers=headers,
                 json={"status": "consumed", "consumed_at": datetime.now(timezone.utc).isoformat()},
                 timeout=5,
             )
-            updated.raise_for_status()
-            if updated.json():
-                messages.append(content[:4000])
-        return messages
-    except Exception as exc:
-        if not _warned:
-            print("Native job follow-up polling temporarily unavailable:", str(exc)[:200])
-            _warned = True
-        return []
+            response.raise_for_status()
+        except Exception as exc:
+            if not _warned:
+                print("Native job follow-up acknowledgement temporarily unavailable:", str(exc)[:200])
+                _warned = True
