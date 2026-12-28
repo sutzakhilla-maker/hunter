@@ -65,6 +65,10 @@ Repair needs `HUNTER_REPAIR_TOKEN` on the worker: a fine-grained token for this 
 
 Hunter's read-only explorer library and attack/fix/reviewer workflow are documented in [ONCHAIN_INTELLIGENCE_WAR_ROOM.md](docs/ONCHAIN_INTELLIGENCE_WAR_ROOM.md). The initial library includes Etherscan V2, Solscan, TON API/Tonscan, Blockscout and Routescan source planning, plus public Brave/Firecrawl discovery fallbacks. It plans transaction, transfer, contract, event, holder and staking scans where supported; staking/holder coverage can require protocol-specific adapters and must never be guessed. The war-room coordinator supports up to 1,000 bounded local simulations per job across attack and fix work, with an independent reviewer gate. The current commit adds the library and state model; chat-tool wiring, live provider clients, frontend rooms and protocol-specific adapters remain follow-up integration work.
 
+## Daytona war-room simulations
+
+The optional Daytona bridge runs isolated local simulations from the existing Codespaces/OpenHands worker. Set `DAYTONA_API_KEY` as a Codespaces secret to enable it; the host creates disposable sandboxes with outbound network blocked and returns test output to OpenHands. It uses the existing private Blob store for artifact persistence when `BLOB_READ_WRITE_TOKEN` is configured. `HUNTER_DAYTONA_IMAGE` may point to a prebuilt image containing offline compilers/test dependencies. Without the Daytona key, the current OpenHands Docker workspace remains the execution path. See [the war-room guide](docs/ONCHAIN_INTELLIGENCE_WAR_ROOM.md).
+
 ## Find protocols
 
 ```bash
