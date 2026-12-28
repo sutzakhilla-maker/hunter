@@ -31,7 +31,9 @@ Hunter intentionally reasons from an attacker's perspective. Terms such as explo
 - Require owner approval for consequential repair, publication, signing, or deployment actions.
 
 Review reasoning and execution separately. Broad attacker-style reasoning is intentional; actions against real systems remain authorization- and harm-bounded. Do not weaken the target to manufacture a successful reproduction, and do not claim charter-described integrations exist until their code paths and tests verify them.
-\n\n## Operational integration contract
+
+
+## Operational integration contract
 
 - The chat `start_audit` tool must queue a Hunter-native investigation. The Codespaces worker routes it through `engine/hunt.py`, which selects Solana, EVM, multichain, or general source review.
 - `start_openhands_task` is the explicit OpenHands coding/debugging route. Do not make OpenHands the default audit route or allow it to bypass Hunter's native attack/reproduction/review process.
