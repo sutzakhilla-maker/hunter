@@ -230,6 +230,14 @@ def main():
                 status = "rejected by skeptic"
             elif check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 status = "needs independent verification"
+        daytona_replay = None
+        if status == "reproduced" and check.get("verdict") == "CONFIRMED":
+            from daytona_verify import replay_final_reproduction
+            daytona_replay = replay_final_reproduction(
+                work, ["bash", "-lc", run_test],
+                job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+            )
+            report.append("Daytona replay: " + json.dumps(daytona_replay, ensure_ascii=False)[:5000])
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             print("    reproduced, fixing...")
             status, fix_out = "reproduced, fix FAILED", ""
