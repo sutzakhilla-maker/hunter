@@ -26,7 +26,7 @@ const definitions = [
   },
   {
     type: "function",
-    function: { name: "start_audit", description: "Queue and start an audit on a prepared local repository snapshot in the Hunter Codespace. Requires the user's Codespace job grant; local tests execute in an isolated no-network sandbox and do not contact the live target.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+    function: { name: "start_audit", description: "Queue a Hunter-native security investigation on a prepared local repository snapshot. The Codespaces worker routes it through the Solana, EVM, multichain, or general audit engine; OpenHands is reserved for explicit coding tasks. Requires the user's Codespace job grant; local tests run in isolated no-network sandboxes.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
   },
   {
     type: "function",
@@ -92,7 +92,7 @@ const catalog = [
   { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
-  { name: "start_audit", purpose: "Queue an OpenHands audit in the Codespace worker for a prepared local target.", boundary: "Requires a Codespace job grant and prepared local snapshot. Offline sandbox tests do not require target ownership approval; live-target interaction is not available." },
+  { name: "start_audit", purpose: "Queue a Hunter-native audit in the Codespaces worker for a prepared local target.", boundary: "Requires a Codespace job grant and prepared local snapshot. The worker selects the ecosystem audit engine; live-target interaction is not implicitly authorized." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
@@ -156,18 +156,18 @@ async function execute(name: string, raw: string, emit: Emit) {
     if (existing.length) throw new Error("This target already has an unfinished Hunter job (" + existing[0].id + "). Inspect or control that job instead of starting a duplicate.");
     const rows = await memoryDb("hunter_jobs", "POST", "", {
       target_name: target,
-      instruction: "OpenHands: " + instruction.trim(),
+      instruction: instruction.trim(),
       status: "queued",
       access_grant_type: "always"
     });
     const job = rows[0];
     if (!job?.id) throw new Error("The audit could not be added to the Codespace queue.");
-    emit("Queued OpenHands audit " + job.id + " for targets/" + target + ".");
+    emit("Queued Hunter audit " + job.id + " for targets/" + target + ".");
     return {
       job_id: job.id,
       target,
       status: "queued",
-      execution: "The Codespace worker will claim the job and launch an isolated OpenHands workspace.",
+      execution: "The Codespaces worker will route this job through Hunter's native audit engine; OpenHands remains available for explicit coding tasks.",
       authorization: "The worker validates the prepared local snapshot and symlink boundary. Tests run offline in a disposable sandbox; no live target is contacted."
     };
   }
