@@ -26,7 +26,7 @@ const definitions = [
   },
   {
     type: "function",
-    function: { name: "start_audit", description: "Queue and start an OpenHands audit for a previously prepared, owner-authorised local target in the Hunter Codespace. Requires persistent Codespace access to be enabled; the worker independently verifies scope.json before execution.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+    function: { name: "start_audit", description: "Queue and start an audit on a prepared local repository snapshot in the Hunter Codespace. Requires the user's Codespace job grant; local tests execute in an isolated no-network sandbox and do not contact the live target.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
   },
   {
     type: "function",
@@ -168,7 +168,7 @@ async function execute(name: string, raw: string, emit: Emit) {
       target,
       status: "queued",
       execution: "The Codespace worker will claim the job and launch an isolated OpenHands workspace.",
-      authorization: "The worker independently checks the target's scope.json owner/bounty authorization before execution."
+      authorization: "The worker validates the prepared local snapshot and symlink boundary. Tests run offline in a disposable sandbox; no live target is contacted."
     };
   }
 
