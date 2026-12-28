@@ -96,3 +96,22 @@ def record_fix(room: WarRoom, run_dir: str | Path, *, fix_id: str,
         patch_scope_matches=patch_scope_matches,
     )
     save_room(room, run_dir)
+
+
+def collect_followups(room: WarRoom, run_dir: str | Path, job_id: str | None,
+                      collected: list[str]) -> list[str]:
+    """Consume queued operator messages at safe audit checkpoints after resume."""
+    try:
+        from .job_messages import poll_job_messages
+    except ImportError:
+        try:
+            from job_messages import poll_job_messages
+        except ImportError:
+            return collected
+    messages = poll_job_messages(job_id)
+    if messages:
+        for message in messages:
+            room.operator_followup(message)
+            collected.append(message)
+        save_room(room, run_dir)
+    return collected
