@@ -89,7 +89,7 @@ def authorize_tool(scope: Scope, tool: str, *, user_approved: bool = False) -> N
         raise PermissionError("Tool is not in coordinator allowlist")
     if tool in {"network", "browser_write", "wallet", "sign", "deploy", "publish",
                 "credential_read", "secret_export", "external_transaction",
-                "real_transaction", "host_shell", "live_rpc"}:
+                "real_transaction", "host_shell", "shell", "live_rpc"}:
         raise PermissionError("Live or host-level capability is forbidden to swarm workers")
     if tool in {"sandbox_exec", "local_test", "sandbox_shell"} and scope.mode not in {"sandbox_test", "local_simulation"}:
         raise PermissionError("Select an isolated sandbox mode before running tests")
