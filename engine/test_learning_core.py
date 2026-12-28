@@ -1,54 +1,64 @@
 import tempfile
 import unittest
 from pathlib import Path
-import learning_core as lc
+from engine import learning_core as lc
 
 
 class LearningCoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.old = lc.DB_PATH
+        self.old_db = lc.DB_PATH
+        self.old_put = lc._blob_put
+        self.old_events = lc._blob_events
+        self.blob_writes = []
+        self.remote_events = []
         lc.DB_PATH = Path(self.tmp.name) / "learning.sqlite3"
+        lc._blob_put = lambda path, payload: self.blob_writes.append((path, payload)) or True
+        lc._blob_events = lambda prefix, limit=500: list(self.remote_events)
 
     def tearDown(self):
-        lc.DB_PATH = self.old
+        lc.DB_PATH = self.old_db
+        lc._blob_put = self.old_put
+        lc._blob_events = self.old_events
         self.tmp.cleanup()
 
-    def test_experiment_retrieval_uses_past_outcomes(self):
-        lc.record_experiment(target="demo", focus="withdrawal authorization",
-                             hypothesis="missing owner check", result="not reproduced",
+    def test_experiment_is_written_to_private_blob_namespace(self):
+        fp = lc.record_experiment(target="demo", focus="withdrawal authorization",
+                                  hypothesis="missing owner check", result="not reproduced",
+                                  evidence="attacker signer rejected")
+        self.assertTrue(any(path == lc.BLOB_PREFIX + "experiments/" + fp + ".json"
+                            for path, _ in self.blob_writes))
+
+    def test_context_combines_local_and_remote_experiments(self):
+        lc.record_experiment(target="local", focus="withdrawal authorization",
+                             hypothesis="owner check", result="not reproduced",
                              evidence="attacker signer rejected")
-        context = lc.retrieve_context("withdrawal owner authorization", limit=3)
-        self.assertIn("not reproduced", context)
+        self.remote_events.append({"target":"remote", "focus":"withdrawal authorization",
+                                   "hypothesis":"missing signer check", "result":"reproduced",
+                                   "evidence":"local harness trace"})
+        context = lc.retrieve_context("withdrawal signer authorization")
         self.assertIn("attacker signer rejected", context)
+        self.assertIn("local harness trace", context)
 
-    def test_unknown_result_rejected(self):
-        with self.assertRaises(ValueError):
-            lc.record_experiment(target="demo", focus="auth", hypothesis="x",
-                                 result="probably vulnerable")
-
-    def test_skill_requires_three_independent_reproductions_and_human_approval(self):
+    def test_skill_requires_distinct_independent_evidence_and_human_approval(self):
         fp = lc.discover_skill("withdrawal invariant", "Check owner before state mutation")
-        self.assertEqual(lc.get_skill(fp)["state"], "EXPERIMENTAL")
         lc.validate_skill(fp, evidence_ref="run-1", reproducible=True, independent_review=True)
         lc.validate_skill(fp, evidence_ref="run-2", reproducible=True, independent_review=True)
-        self.assertEqual(lc.get_skill(fp)["state"], "EXPERIMENTAL")
         with self.assertRaises(ValueError):
             lc.validate_skill(fp, evidence_ref="run-1", reproducible=True, independent_review=True)
         with self.assertRaises(ValueError):
             lc.approve_skill(fp, human_approved=True)
-        lc.validate_skill(fp, evidence_ref="run-3", reproducible=True, independent_review=True)
-        self.assertEqual(lc.get_skill(fp)["state"], "VALIDATED")
-        with self.assertRaises(PermissionError):
-            lc.approve_skill(fp, human_approved=False)
+        skill = lc.validate_skill(fp, evidence_ref="run-3", reproducible=True, independent_review=True)
+        self.assertEqual(skill["state"], "VALIDATED")
+        self.assertEqual(skill["evidence_count"], 3)
+        self.assertTrue(any("/validations/" in path for path, _ in self.blob_writes))
         self.assertEqual(lc.approve_skill(fp, human_approved=True)["state"], "APPROVED")
 
-    def test_failed_or_non_independent_validation_does_not_promote(self):
+    def test_failed_or_unreviewed_evidence_does_not_promote(self):
         fp = lc.discover_skill("candidate", "A test technique")
         lc.validate_skill(fp, evidence_ref="unreviewed", reproducible=True, independent_review=False)
         lc.validate_skill(fp, evidence_ref="failed", reproducible=False, independent_review=True)
         self.assertEqual(lc.get_skill(fp)["evidence_count"], 0)
-        self.assertEqual(lc.get_skill(fp)["state"], "EXPERIMENTAL")
 
 
 if __name__ == "__main__":

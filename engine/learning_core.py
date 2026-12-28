@@ -11,6 +11,50 @@ import sqlite3
 import time
 from pathlib import Path
 
+BLOB_PREFIX = os.getenv("HUNTER_LEARNING_BLOB_PREFIX", "hunter-learning/").strip("/") + "/"
+BLOB_ENABLED = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
+
+
+def _blob():
+    if not BLOB_ENABLED:
+        return None
+    from vercel.blob import sync as blob
+    return blob
+
+
+def _blob_put(path, payload):
+    try:
+        client = _blob()
+        if client is None:
+            return False
+        client.put_blob(path, json.dumps(payload, sort_keys=True).encode(),
+                        access="private", content_type="application/json",
+                        allow_overwrite=True)
+        return True
+    except Exception as exc:
+        print("Learning Blob write unavailable; local cache retained:", str(exc)[:180])
+        return False
+
+
+def _blob_events(prefix, limit=500):
+    try:
+        client = _blob()
+        if client is None:
+            return []
+        items = list(client.query_blobs(prefix=prefix, page_size=1000))
+        items.sort(key=lambda item: item.uploaded_at, reverse=True)
+        rows = []
+        for item in items[:max(1, min(2000, limit))]:
+            try:
+                body = client.get_blob(item.pathname, access="private").body
+                rows.append(json.loads(body.decode("utf-8")))
+            except Exception:
+                continue
+        return rows
+    except Exception as exc:
+        print("Learning Blob read unavailable; using local cache:", str(exc)[:180])
+        return []
+
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("HUNTER_LEARNING_DB", str(ROOT / "runs" / "hunter_learning.sqlite3")))
 VALID_RESULTS = {"reproduced", "not reproduced", "harness failure", "rejected by skeptic",
@@ -31,6 +75,10 @@ def _db():
         id INTEGER PRIMARY KEY, fingerprint TEXT UNIQUE, name TEXT NOT NULL,
         technique TEXT NOT NULL, state TEXT NOT NULL, evidence_count INTEGER NOT NULL DEFAULT 0,
         independent_reviews INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS skill_validations (
+        id INTEGER PRIMARY KEY, skill_fingerprint TEXT NOT NULL,
+        evidence_ref TEXT NOT NULL, reviewed_at INTEGER NOT NULL,
+        UNIQUE(skill_fingerprint, evidence_ref))""")
     db.commit()
     return db
 
@@ -52,6 +100,10 @@ def record_experiment(*, target, focus, hypothesis, result, evidence=""):
         raise ValueError("target, focus and hypothesis are required")
     raw = json.dumps([target, focus, hypothesis, result, evidence], sort_keys=True)
     fingerprint = hashlib.sha256(raw.encode()).hexdigest()
+    _blob_put(BLOB_PREFIX + "experiments/" + fingerprint + ".json",
+              {"fingerprint": fingerprint, "target": target, "focus": focus,
+               "hypothesis": hypothesis, "result": result, "evidence": evidence,
+               "created_at": int(time.time())})
     with _db() as db:
         db.execute("""INSERT OR IGNORE INTO experiments
             (fingerprint,target,focus,hypothesis,result,evidence,created_at)
@@ -68,6 +120,13 @@ def retrieve_context(query, limit=6):
     with _db() as db:
         rows = db.execute("""SELECT target,focus,hypothesis,result,evidence
                              FROM experiments ORDER BY created_at DESC LIMIT 500""").fetchall()
+    remote = _blob_events(BLOB_PREFIX + "experiments/", limit=500)
+    merged = {(r[0], r[1], r[2], r[3], r[4]) for r in rows}
+    for item in remote:
+        merged.add((item.get("target", ""), item.get("focus", ""),
+                    item.get("hypothesis", ""), item.get("result", ""),
+                    item.get("evidence", "")))
+    rows = list(merged)
     ranked = []
     for row in rows:
         text = " ".join(row).lower()
@@ -87,10 +146,18 @@ def discover_skill(name, technique):
     if not name or not technique:
         raise ValueError("name and technique are required")
     fingerprint = hashlib.sha256((name.lower() + "\0" + technique).encode()).hexdigest()
+    existing = get_skill(fingerprint)
+    if existing:
+        return fingerprint
+    now = int(time.time())
+    snapshot = {"fingerprint": fingerprint, "name": name, "technique": technique,
+                "state": "EXPERIMENTAL", "evidence_count": 0,
+                "independent_reviews": 0, "updated_at": now}
+    _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/skill.json", snapshot)
     with _db() as db:
         db.execute("""INSERT OR IGNORE INTO skills
             (fingerprint,name,technique,state,updated_at) VALUES (?,?,?,'EXPERIMENTAL',?)""",
-            (fingerprint, name, technique, int(time.time())))
+            (fingerprint, name, technique, now))
     return fingerprint
 
 
@@ -105,6 +172,11 @@ def validate_skill(fingerprint, *, evidence_ref, reproducible, independent_revie
         raise ValueError("A unique evidence reference is required")
     if not reproducible or not independent_review:
         return get_skill(fingerprint)
+    # Restore the skill snapshot before validating on a fresh worker.
+    get_skill(fingerprint)
+    remote_validations = _blob_events(BLOB_PREFIX + "skills/" + fingerprint + "/validations/", limit=2000)
+    if any(item.get("evidence_ref") == evidence_ref for item in remote_validations):
+        raise ValueError("This evidence reference has already been counted")
     with _db() as db:
         row = db.execute("SELECT evidence_count,independent_reviews,state FROM skills WHERE fingerprint=?",
                          (fingerprint,)).fetchone()
@@ -118,8 +190,15 @@ def validate_skill(fingerprint, *, evidence_ref, reproducible, independent_revie
             raise ValueError("This evidence reference has already been counted")
         count, reviews = row[0] + 1, row[1] + 1
         state = "VALIDATED" if count >= 3 and reviews >= 3 else "EXPERIMENTAL"
+        now = int(time.time())
         db.execute("UPDATE skills SET evidence_count=?,independent_reviews=?,state=?,updated_at=? WHERE fingerprint=?",
-                   (count, reviews, state, int(time.time()), fingerprint))
+                   (count, reviews, state, now, fingerprint))
+    _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/validations/" +
+              hashlib.sha256(evidence_ref.encode()).hexdigest() + ".json",
+              {"evidence_ref": evidence_ref, "reproducible": True,
+               "independent_review": True, "reviewed_at": now})
+    _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/skill.json",
+              {**get_skill(fingerprint), "updated_at": now})
     return get_skill(fingerprint)
 
 
@@ -132,8 +211,13 @@ def approve_skill(fingerprint, *, human_approved):
             raise KeyError("Unknown skill")
         if row[0] != "VALIDATED":
             raise ValueError("Only VALIDATED skills can be approved")
+        now = int(time.time())
         db.execute("UPDATE skills SET state='APPROVED',updated_at=? WHERE fingerprint=?",
-                   (int(time.time()), fingerprint))
+                   (now, fingerprint))
+    _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/approval.json",
+              {"human_approved": True, "approved_at": now})
+    _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/skill.json",
+              {**get_skill(fingerprint), "updated_at": now})
     return get_skill(fingerprint)
 
 
@@ -143,7 +227,23 @@ def get_skill(fingerprint):
                             independent_reviews,updated_at FROM skills WHERE fingerprint=?""",
                          (fingerprint,)).fetchone()
     if not row:
-        return None
+        try:
+            client = _blob()
+            if client is None:
+                return None
+            remote = client.get_blob(BLOB_PREFIX + "skills/" + fingerprint + "/skill.json",
+                                     access="private")
+            snapshot = json.loads(remote.body.decode("utf-8"))
+            with _db() as db:
+                db.execute("""INSERT OR REPLACE INTO skills
+                    (fingerprint,name,technique,state,evidence_count,independent_reviews,updated_at)
+                    VALUES (?,?,?,?,?,?,?)""",
+                    (snapshot["fingerprint"], snapshot["name"], snapshot["technique"],
+                     snapshot["state"], int(snapshot.get("evidence_count", 0)),
+                     int(snapshot.get("independent_reviews", 0)), int(snapshot.get("updated_at", 0))))
+            return snapshot
+        except Exception:
+            return None
     keys = ("fingerprint", "name", "technique", "state", "evidence_count",
             "independent_reviews", "updated_at")
     return dict(zip(keys, row))

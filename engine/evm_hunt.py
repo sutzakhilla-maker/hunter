@@ -85,12 +85,13 @@ def main():
         "against contracts in the supplied source. Distinguish attacker-reachable bugs from owner/admin-only actions. "
         "Return JSON only. Do not claim execution; the runner determines outcomes."
     )
+    from learning_hooks import context as learning_context, record as record_learning
+    prior_learning = learning_context(instruction + " EVM Solidity Foundry", limit=6)
     progress("Generating competing EVM exploit hypotheses...")
-    hypotheses = call(system, f"Instruction: {instruction}\nSource:\n{source}\n"
+    hypotheses = call(system, f"Instruction: {instruction}\nPrior experiment outcomes (reference only): {prior_learning}\nSource:\n{source}\n"
                      'Return {"hypotheses":[{"title":"","severity":"","invariant":"","path":"","evidence":""}]} '
                      "with up to 8 high-value hypotheses, best first. Avoid generic style findings.\n" + solver.PROMPT) .get("hypotheses", [])[:8]
     solver.annotate(hypotheses)
-
     report = [f"# Hunter EVM exploit report: {target.name}", f"Instruction: {instruction}",
               f"Solidity files reviewed: {len(source_files)}",
               "Runtime: Foundry/Anvil local execution in network-isolated Docker sandbox.",
@@ -164,6 +165,12 @@ def main():
             reviewer_note = f"{check.get('verdict')}: {check.get('reason')} (independent={check.get('independent', False)})"
             if check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 final_status = "NEEDS_INDEPENDENT_VERIFICATION"
+        record_learning(target=target.name, focus=instruction + " EVM Foundry",
+                        hypothesis=title + " | " + str(hypothesis.get("invariant", "")),
+                        result={"REPRODUCED":"reproduced", "NOT_REPRODUCED":"not reproduced",
+                                "HARNESS_FAILURE":"harness failure", "BUDGET_EXHAUSTED":"harness failure",
+                                "NEEDS_INDEPENDENT_VERIFICATION":"needs independent verification"}.get(final_status, "harness failure"),
+                        evidence=str(hypothesis.get("evidence", "")) + " | " + reviewer_note)
         report += ["", f"## {index}. {title}", f"Severity estimate: {hypothesis.get('severity', 'unknown')}",
                    f"Invariant: {hypothesis.get('invariant', '')}",
                    f"Math check of the model's formula (not proof about the code): {json.dumps(hypothesis.get('solver', 'none'))}",

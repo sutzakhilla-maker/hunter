@@ -112,7 +112,9 @@ def main():
       "Generate executable local unit/integration tests. Distinguish attacker-reachable behavior from privileged administrator actions. "
       "The test must include a passing normal-path sanity test and an exploit test whose assertion failure contains exactly HUNTER_INVARIANT_BROKEN. "
       "Do not claim tests ran; the runner determines that.")
-    hyps=call(system,f"Target ecosystem: {kind}. Focus: {instruction}\nSource:\n{source}\n"
+    from learning_hooks import context as learning_context, record as record_learning
+    prior_learning = learning_context(instruction + " " + kind, limit=6)
+    hyps=call(system,f"Target ecosystem: {kind}. Focus: {instruction}\nPrior experiment outcomes (reference only):\n{prior_learning}\nSource:\n{source}\n"
       'Return {"hypotheses":[{"title":"","severity":"","invariant":"","path":"","evidence":""}]} with up to 8 specific hypotheses.') .get("hypotheses",[])[:8]
     report=[f"# Hunter {kind} local exploit report",f"Target: {target.name}",f"Baseline command: {cfg['baseline']}","Baseline: PASS","Execution: local Docker sandbox; network disabled during tests."]
     for n,h in enumerate(hyps,1):
@@ -154,6 +156,12 @@ def main():
               f"Hypothesis: {json.dumps(h)}\nTest:\n{previous}\nOutput:\n{previous_log[-7000:]}")
             reviewer=f"{verdict.get('verdict')} independent={verdict.get('independent',False)}: {verdict.get('reason','')}"
             if verdict.get("verdict")!="CONFIRMED" or not verdict.get("independent",False): final="NEEDS_INDEPENDENT_VERIFICATION"
+        record_learning(target=target.name, focus=instruction + " " + kind,
+                        hypothesis=title + " | " + str(h.get("invariant", "")),
+                        result={"REPRODUCED":"reproduced", "NOT_REPRODUCED":"not reproduced",
+                                "HARNESS_FAILURE":"harness failure", "BUDGET_EXHAUSTED":"harness failure",
+                                "NEEDS_INDEPENDENT_VERIFICATION":"needs independent verification"}.get(final, "harness failure"),
+                        evidence=str(h.get("evidence", "")) + " | " + reviewer)
         report += ["",f"## {n}. {title}",f"Severity estimate: {h.get('severity','unknown')}",f"Invariant: {h.get('invariant','')}",f"Attack path: {h.get('path','')}",f"Result: {final}",f"Variants executed: {len(records)}"]
         report += [f"- Variant {v}: {s}; exit={code}; artifacts=hypothesis_{n}_variant_{v}.test/.log" for v,s,code in records]
         if reviewer: report.append("Independent review: "+reviewer)
