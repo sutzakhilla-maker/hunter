@@ -294,6 +294,8 @@ def main():
                           " independent=" + str(bool(fix_check.get("independent", False))) +
                           ": " + str(fix_check.get("reason", ""))[:1200])
             report.append("Fix verification: " + fix_verification["verdict"])
+            status = ("reproduced; fix patch verified" if fix_verification["verdict"] == "verified"
+                      else "reproduced; fix patch not verified")
         (work / test_rel).unlink(missing_ok=True)
         for name, text in original.items():
             safe_write(work, name, text)
