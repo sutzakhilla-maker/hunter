@@ -14,7 +14,7 @@ from llm_config import chat_config, complete, parse_json
 ROOT = Path(__file__).resolve().parent.parent
 HUNT_MODEL = chat_config()["model"]
 MAX_CALLS = int(os.getenv("MAX_CALLS", "60"))
-MAX_ATTACK_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
+MAX_ATTACK_VARIANTS = max(1, min(64, int(os.getenv("MAX_ATTACK_VARIANTS", "24"))))
 calls = 0
 
 def docs(*names):
@@ -148,9 +148,9 @@ def main():
               f"Existing tests before changes: {'passed' if baseline else 'FAILED'}"]
     contract = (f"Write ONE Rust integration test file using LiteSVM. Load the program with "
                 f'include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/{lib}.so")). '
-                "Define #[test] fn sanity() proving the normal path works, and #[test] fn invariant() "
+                "Define #[test] fn sanity() proving the normal path works, plus a control test showing a representative invalid action is rejected where applicable, and #[test] fn invariant() "
                 "that executes a concrete attacker sequence and asserts the security invariant HOLDS, "
-                "with INVARIANT_BROKEN in the assert message if the attack violates it. The attack may "
+                "with INVARIANT_BROKEN in the assert message if the attack violates it. First inspect the actual implementation and all relevant defenses; do not assume documented controls exist or are effective. Explore missing checks, alternate entrypoints, attacker-influenced controls, state manipulation, and multi-stage compositions. Preserve unrelated target logic and protections. The attack may "
                 "contain MULTIPLE signed transactions and instruction sequences in the SAME LiteSVM "
                 "instance so state persists across steps. Use only disposable attacker/victim keypairs, "
                 "synthetic lamports/tokens, and attacker-available privileges; never use a privileged "
