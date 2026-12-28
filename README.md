@@ -110,7 +110,9 @@ For Foundry EVM repositories, `hunt.py` automatically routes to `engine/evm_hunt
 - Neon remains the learning store. Validated-engine experiment records include the Daytona replay result as evidence context; Neon does not dispatch jobs, authorize live tests, or control simulations.
 - Vercel Blob remains private artifact storage. A database Blob pathname is only recorded when the upload returns one; local run paths remain the fallback evidence reference.
 
-The chat shows a **View execution evidence** link for each completed job. It opens the owner-authenticated evidence viewer with the recorded audit report, Daytona sandbox ID, exact command, source digest, exit code, stdout/stderr, artifact links, independent reviewer decisions, and fix-verification checks. A missing configuration or invalid/oversized snapshot is visible as `not_configured` or `inconclusive`, not silently treated as a successful replay.\n\nThe Daytona replay is an independent runtime cross-check, not an automatic second reviewer. A nonzero exit must be interpreted against the reproducer's sanity and exploit assertions; it is not by itself proof of an exploit.
+The chat shows a **View execution evidence** link for each completed job. It opens the owner-authenticated evidence viewer with the recorded audit report, Daytona sandbox ID, exact command, source digest, exit code, stdout/stderr, artifact links, independent reviewer decisions, and fix-verification checks. A missing configuration or invalid/oversized snapshot is visible as `not_configured` or `inconclusive`, not silently treated as a successful replay.
+
+The Daytona replay is an independent runtime cross-check, not an automatic second reviewer. A nonzero exit must be interpreted against the reproducer's sanity and exploit assertions; it is not by itself proof of an exploit.
 
 ## OpenHands coding tasks from Hunter
 
