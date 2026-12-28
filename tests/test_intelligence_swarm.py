@@ -46,9 +46,12 @@ class SwarmSecurityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             accept_message(self.scope,self.task,{"task_id":self.task.task_id,"worker_id":"w1",
                 "role":"mapper","kind":"observation","content":"x","tool_access":["shell"]})
-    def test_no_network_or_shell(self):
-        with self.assertRaises(PermissionError): authorize_tool(self.scope,"network")
-        with self.assertRaises(PermissionError): authorize_tool(self.scope,"shell")
+    def test_no_network_or_host_shell_even_if_allowlisted(self):
+        scope = Scope("root", "abc123", mode="sandbox_test",
+                      allowed_tools=frozenset({"network", "shell", "host_shell"}))
+        for tool in scope.allowed_tools:
+            with self.assertRaises(PermissionError):
+                authorize_tool(scope, tool)
     def test_offline_sandbox_tests_do_not_need_live_target_authorisation(self):
         scope = Scope("root", "abc", mode="sandbox_test", allowed_tools=frozenset({"sandbox_exec", "local_test"}))
         authorize_tool(scope, "sandbox_exec")
