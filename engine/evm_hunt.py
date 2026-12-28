@@ -182,7 +182,7 @@ def main():
                         result={"REPRODUCED":"reproduced", "NOT_REPRODUCED":"not reproduced",
                                 "HARNESS_FAILURE":"harness failure", "BUDGET_EXHAUSTED":"harness failure",
                                 "NEEDS_INDEPENDENT_VERIFICATION":"needs independent verification"}.get(final_status, "harness failure"),
-                        evidence=str(hypothesis.get("evidence", "")) + " | " + reviewer_note)
+                        evidence=str(hypothesis.get("evidence", "")) + " | " + reviewer_note + " | Daytona replay=" + json.dumps(daytona_replay or {"status": "not_run"}, ensure_ascii=False))
         report += ["", f"## {index}. {title}", f"Severity estimate: {hypothesis.get('severity', 'unknown')}",
                    f"Invariant: {hypothesis.get('invariant', '')}",
                    f"Math check of the model's formula (not proof about the code): {json.dumps(hypothesis.get('solver', 'none'))}",
