@@ -173,8 +173,9 @@ def persist_run_evidence(job, report_path, report_text):
             continue
         review_lines.append((verdict, line[:4000]))
     for verdict, notes in review_lines:
+        reviewer = "independent_fix_reviewer" if notes.lower().startswith("fix reviewer:") else "independent_finding_reviewer"
         api("hunter_independent_reviews", "POST", body={
-            "job_id": ident, "reviewer": "engine_independent_reviewer",
+            "job_id": ident, "reviewer": reviewer,
             "verdict": verdict, "notes": notes,
             "evidence": {"report_path": str(report_file.relative_to(ROOT))},
         })
