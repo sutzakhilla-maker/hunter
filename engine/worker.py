@@ -1,4 +1,4 @@
-"""Runs only jobs carrying a server-issued Codespace grant.
+"""Runs local snapshot jobs only after a server-issued Codespace grant.
 Start in the Codespace: python3 engine/worker.py"""
 import json, os, re, secrets, signal, subprocess, sys, threading, time, urllib.parse, urllib.request
 from collections import deque
@@ -120,7 +120,7 @@ def stream(args, on_step, timeout, stopped=None, pause_process=True):
     return p.returncode, "".join(tail), timed_out.is_set()
 
 def restore(name):
-    """Clone a target the owner already confirmed, for example in a new Codespace."""
+    """Restore a repository snapshot previously prepared by the user."""
     try:
         url = approvals.lookup(name)
     except (OSError, ValueError) as exc:
@@ -128,7 +128,7 @@ def restore(name):
         return
     if not url:
         return
-    print("Restoring previously approved target", name)
+    print("Restoring prepared local target", name)
     p = subprocess.run([sys.executable, "engine/research.py", "prepare", url, "--name", name],
                        cwd=ROOT, input=name + "\n", capture_output=True, text=True, timeout=600,
                        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
