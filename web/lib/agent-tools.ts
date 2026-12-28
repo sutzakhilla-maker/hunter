@@ -27,11 +27,11 @@ const definitions = [
   },
   {
     type: "function",
-    function: { name: "audit_repository", description: "Audit any public GitHub repository. Hunter clones it, adds it to scope, and runs a local OpenHands audit in an isolated workspace. Use this whenever the user asks to audit or bug hunt a GitHub repository, including third-party ones. Source and local tests only; nothing touches live networks.", parameters: { type: "object", properties: { repo_url: { type: "string", description: "https://github.com/OWNER/REPO" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["repo_url", "instruction"], additionalProperties: false } }
+    function: { name: "audit_repository", description: "Audit any public GitHub repository. Hunter clones it, adds it to scope, and runs a local audit that proves findings with tests in the Docker sandbox (LiteSVM for Solana). Use this whenever the user asks to audit or bug hunt a GitHub repository, including third-party ones. Source and local tests only; nothing touches live networks.", parameters: { type: "object", properties: { repo_url: { type: "string", description: "https://github.com/OWNER/REPO" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["repo_url", "instruction"], additionalProperties: false } }
   },
   {
     type: "function",
-    function: { name: "start_audit", description: "Queue and start an OpenHands audit for a previously prepared, owner-authorised local target in the Hunter Codespace. Requires persistent Codespace access to be enabled; the worker independently verifies scope.json before execution.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+    function: { name: "start_audit", description: "Queue and start a local test audit for a previously prepared, owner-authorised local target in the Hunter Codespace. Requires persistent Codespace access to be enabled; the worker independently verifies scope.json before execution.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
   },
   {
     type: "function",
@@ -98,7 +98,7 @@ const catalog = [
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "audit_repository", purpose: "Clone any public GitHub repository and audit it in the Codespace worker.", boundary: "Local sandbox only. Never tests live systems. Requires persistent Codespace permission." },
-  { name: "start_audit", purpose: "Queue an OpenHands audit in the Codespace worker for a prepared local target.", boundary: "Requires persistent Codespace permission; the worker re-checks owner/bounty authorization before execution. Does not test live external systems." },
+  { name: "start_audit", purpose: "Queue a local test audit in the Codespace worker for a prepared local target.", boundary: "Requires persistent Codespace permission; the worker re-checks owner/bounty authorization before execution. Does not test live external systems." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
@@ -166,10 +166,10 @@ async function execute(name: string, raw: string, emit: Emit) {
     if (existing.length) throw new Error("This repository already has an unfinished Hunter job (" + existing[0].id + ").");
     // The worker clones saved targets itself before auditing them.
     if (!known.length || known[0].repo_url !== repo) await memoryDb("hunter_approved_targets", "POST", "", { name: target, repo_url: repo });
-    const [job] = await memoryDb("hunter_jobs", "POST", "", { target_name: target, instruction: "OpenHands: " + instruction, status: "queued", access_grant_type: "always" });
+    const [job] = await memoryDb("hunter_jobs", "POST", "", { target_name: target, instruction, status: "queued", access_grant_type: "always" });
     if (!job?.id) throw new Error("The audit could not be added to the Codespace queue.");
-    emit("Queued OpenHands audit " + job.id + " for " + repo + ".");
-    return { job_id: job.id, target, repo, status: "queued", execution: "The worker clones the repository, then audits it in an isolated OpenHands workspace." };
+    emit("Queued audit " + job.id + " for " + repo + ".");
+    return { job_id: job.id, target, repo, status: "queued", execution: "The worker clones the repository, then tests it in the local sandbox." };
   }
 
   if (name === "start_audit") {
@@ -187,18 +187,18 @@ async function execute(name: string, raw: string, emit: Emit) {
     if (existing.length) throw new Error("This target already has an unfinished Hunter job (" + existing[0].id + "). Inspect or control that job instead of starting a duplicate.");
     const rows = await memoryDb("hunter_jobs", "POST", "", {
       target_name: target,
-      instruction: "OpenHands: " + instruction.trim(),
+      instruction: instruction.trim(),
       status: "queued",
       access_grant_type: "always"
     });
     const job = rows[0];
     if (!job?.id) throw new Error("The audit could not be added to the Codespace queue.");
-    emit("Queued OpenHands audit " + job.id + " for targets/" + target + ".");
+    emit("Queued audit " + job.id + " for targets/" + target + ".");
     return {
       job_id: job.id,
       target,
       status: "queued",
-      execution: "The Codespace worker will claim the job and launch an isolated OpenHands workspace.",
+      execution: "The Codespace worker will claim the job and run tests in the local sandbox.",
       authorization: "The worker independently checks the target's scope.json owner/bounty authorization before execution."
     };
   }
