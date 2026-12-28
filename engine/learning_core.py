@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("HUNTER_LEARNING_DB", str(ROOT / "runs" / "hunter_learning.sqlite3")))
 VALID_RESULTS = {"reproduced", "not reproduced", "harness failure", "rejected by skeptic",
                  "needs independent verification", "test could not be built or run",
-                 "reproduced, fix FAILED", "reproduced and fixed (review the patch)"}
+                 "reproduced, fix failed", "reproduced and fixed (review the patch)"}
 SKILL_STATES = {"DISCOVERED", "EXPERIMENTAL", "VALIDATED", "APPROVED", "DEPRECATED"}
 
 
@@ -94,12 +94,15 @@ def discover_skill(name, technique):
     return fingerprint
 
 
-def validate_skill(fingerprint, *, reproducible, independent_review):
+def validate_skill(fingerprint, *, evidence_ref, reproducible, independent_review):
     """Count a validation only when reproducible evidence and an independent review exist.
 
     Three distinct validations are required before VALIDATED. Human approval is a
     separate transition; this function never grants APPROVED automatically.
     """
+    evidence_ref = _clean(evidence_ref, 200)
+    if not evidence_ref:
+        raise ValueError("A unique evidence reference is required")
     if not reproducible or not independent_review:
         return get_skill(fingerprint)
     with _db() as db:
@@ -109,6 +112,10 @@ def validate_skill(fingerprint, *, reproducible, independent_review):
             raise KeyError("Unknown skill")
         if row[2] in {"APPROVED", "DEPRECATED"}:
             return get_skill(fingerprint)
+        try:
+            db.execute("INSERT INTO skill_validations(skill_fingerprint,evidence_ref,reviewed_at) VALUES (?,?,?)", (fingerprint, evidence_ref, int(time.time())))
+        except sqlite3.IntegrityError:
+            raise ValueError("This evidence reference has already been counted")
         count, reviews = row[0] + 1, row[1] + 1
         state = "VALIDATED" if count >= 3 and reviews >= 3 else "EXPERIMENTAL"
         db.execute("UPDATE skills SET evidence_count=?,independent_reviews=?,state=?,updated_at=? WHERE fingerprint=?",
