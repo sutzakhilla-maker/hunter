@@ -11,6 +11,11 @@ import sqlite3
 import time
 from pathlib import Path
 
+try:
+    import neon_learning
+except ImportError:
+    neon_learning = None
+
 BLOB_PREFIX = os.getenv("HUNTER_LEARNING_BLOB_PREFIX", "hunter-learning/").strip("/") + "/"
 BLOB_ENABLED = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
 
@@ -104,11 +109,19 @@ def record_experiment(*, target, focus, hypothesis, result, evidence=""):
               {"fingerprint": fingerprint, "target": target, "focus": focus,
                "hypothesis": hypothesis, "result": result, "evidence": evidence,
                "created_at": int(time.time())})
+    record = {"fingerprint": fingerprint, "target": target, "focus": focus,
+              "hypothesis": hypothesis, "result": result, "evidence": evidence,
+              "created_at": int(time.time())}
     with _db() as db:
         db.execute("""INSERT OR IGNORE INTO experiments
             (fingerprint,target,focus,hypothesis,result,evidence,created_at)
             VALUES (?,?,?,?,?,?,?)""",
-            (fingerprint, target, focus, hypothesis, result, evidence, int(time.time())))
+            (fingerprint, target, focus, hypothesis, result, evidence, record["created_at"]))
+    if neon_learning and neon_learning.enabled():
+        try:
+            neon_learning.save_experiment(record)
+        except Exception as exc:
+            print("Neon learning write unavailable; local cache retained:", str(exc)[:180])
     return fingerprint
 
 
@@ -121,6 +134,11 @@ def retrieve_context(query, limit=6):
         rows = db.execute("""SELECT target,focus,hypothesis,result,evidence
                              FROM experiments ORDER BY created_at DESC LIMIT 500""").fetchall()
     remote = _blob_events(BLOB_PREFIX + "experiments/", limit=500)
+    if neon_learning and neon_learning.enabled():
+        try:
+            rows.extend(neon_learning.load_experiments(limit=500))
+        except Exception as exc:
+            print("Neon learning read unavailable; using local/Blob cache:", str(exc)[:180])
     merged = {(r[0], r[1], r[2], r[3], r[4]) for r in rows}
     for item in remote:
         merged.add((item.get("target", ""), item.get("focus", ""),
@@ -154,6 +172,11 @@ def discover_skill(name, technique):
                 "state": "EXPERIMENTAL", "evidence_count": 0,
                 "independent_reviews": 0, "updated_at": now}
     _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/skill.json", snapshot)
+    if neon_learning and neon_learning.enabled():
+        try:
+            neon_learning.save_skill(snapshot)
+        except Exception as exc:
+            print("Neon skill write unavailable; local cache retained:", str(exc)[:180])
     with _db() as db:
         db.execute("""INSERT OR IGNORE INTO skills
             (fingerprint,name,technique,state,updated_at) VALUES (?,?,?,'EXPERIMENTAL',?)""",
@@ -172,33 +195,65 @@ def validate_skill(fingerprint, *, evidence_ref, reproducible, independent_revie
         raise ValueError("A unique evidence reference is required")
     if not reproducible or not independent_review:
         return get_skill(fingerprint)
-    # Restore the skill snapshot before validating on a fresh worker.
-    get_skill(fingerprint)
-    remote_validations = _blob_events(BLOB_PREFIX + "skills/" + fingerprint + "/validations/", limit=2000)
-    if any(item.get("evidence_ref") == evidence_ref for item in remote_validations):
-        raise ValueError("This evidence reference has already been counted")
-    with _db() as db:
-        row = db.execute("SELECT evidence_count,independent_reviews,state FROM skills WHERE fingerprint=?",
-                         (fingerprint,)).fetchone()
-        if not row:
-            raise KeyError("Unknown skill")
-        if row[2] in {"APPROVED", "DEPRECATED"}:
-            return get_skill(fingerprint)
+    # Read durable state first so a fresh worker does not validate against an empty cache.
+    skill = get_skill(fingerprint)
+    if not skill:
+        raise KeyError("Unknown skill")
+    if skill["state"] in {"APPROVED", "DEPRECATED"}:
+        return skill
+    now = int(time.time())
+    remote_authoritative = False
+    if neon_learning and neon_learning.enabled():
         try:
-            db.execute("INSERT INTO skill_validations(skill_fingerprint,evidence_ref,reviewed_at) VALUES (?,?,?)", (fingerprint, evidence_ref, int(time.time())))
-        except sqlite3.IntegrityError:
+            skill = neon_learning.record_validation(fingerprint, evidence_ref, now)
+            if skill is None:
+                raise ValueError("This evidence reference has already been counted")
+            remote_authoritative = True
+        except ValueError:
+            raise
+        except Exception as exc:
+            print("Neon validation unavailable; using local/Blob fallback:", str(exc)[:180])
+    if remote_authoritative:
+        with _db() as db:
+            db.execute("""INSERT OR IGNORE INTO skill_validations
+                (skill_fingerprint,evidence_ref,reviewed_at) VALUES (?,?,?)""",
+                (fingerprint, evidence_ref, now))
+            db.execute("""INSERT OR REPLACE INTO skills
+                (fingerprint,name,technique,state,evidence_count,independent_reviews,updated_at)
+                VALUES (?,?,?,?,?,?,?)""",
+                (skill["fingerprint"], skill["name"], skill["technique"], skill["state"],
+                 skill["evidence_count"], skill["independent_reviews"], skill["updated_at"]))
+    else:
+        remote_validations = _blob_events(BLOB_PREFIX + "skills/" + fingerprint + "/validations/", limit=2000)
+        if any(item.get("evidence_ref") == evidence_ref for item in remote_validations):
             raise ValueError("This evidence reference has already been counted")
-        count, reviews = row[0] + 1, row[1] + 1
-        state = "VALIDATED" if count >= 3 and reviews >= 3 else "EXPERIMENTAL"
-        now = int(time.time())
-        db.execute("UPDATE skills SET evidence_count=?,independent_reviews=?,state=?,updated_at=? WHERE fingerprint=?",
-                   (count, reviews, state, now, fingerprint))
+        with _db() as db:
+            row = db.execute("SELECT evidence_count,independent_reviews,state FROM skills WHERE fingerprint=?",
+                             (fingerprint,)).fetchone()
+            if not row:
+                raise KeyError("Unknown skill")
+            if row[2] in {"APPROVED", "DEPRECATED"}:
+                return get_skill(fingerprint)
+            try:
+                db.execute("INSERT INTO skill_validations(skill_fingerprint,evidence_ref,reviewed_at) VALUES (?,?,?)",
+                           (fingerprint, evidence_ref, now))
+            except sqlite3.IntegrityError:
+                raise ValueError("This evidence reference has already been counted")
+            count, reviews = row[0] + 1, row[1] + 1
+            state = "VALIDATED" if count >= 3 and reviews >= 3 else "EXPERIMENTAL"
+            db.execute("UPDATE skills SET evidence_count=?,independent_reviews=?,state=?,updated_at=? WHERE fingerprint=?",
+                       (count, reviews, state, now, fingerprint))
     _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/validations/" +
               hashlib.sha256(evidence_ref.encode()).hexdigest() + ".json",
               {"evidence_ref": evidence_ref, "reproducible": True,
                "independent_review": True, "reviewed_at": now})
     _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/skill.json",
               {**get_skill(fingerprint), "updated_at": now})
+    if neon_learning and neon_learning.enabled():
+        try:
+            neon_learning.save_skill(get_skill(fingerprint))
+        except Exception as exc:
+            print("Neon skill update unavailable; local cache retained:", str(exc)[:180])
     return get_skill(fingerprint)
 
 
@@ -218,6 +273,11 @@ def approve_skill(fingerprint, *, human_approved):
               {"human_approved": True, "approved_at": now})
     _blob_put(BLOB_PREFIX + "skills/" + fingerprint + "/skill.json",
               {**get_skill(fingerprint), "updated_at": now})
+    if neon_learning and neon_learning.enabled():
+        try:
+            neon_learning.save_skill(get_skill(fingerprint))
+        except Exception as exc:
+            print("Neon approval write unavailable; local/Blob cache retained:", str(exc)[:180])
     return get_skill(fingerprint)
 
 
@@ -226,6 +286,20 @@ def get_skill(fingerprint):
         row = db.execute("""SELECT fingerprint,name,technique,state,evidence_count,
                             independent_reviews,updated_at FROM skills WHERE fingerprint=?""",
                          (fingerprint,)).fetchone()
+    if not row and neon_learning and neon_learning.enabled():
+        try:
+            remote_skill = neon_learning.load_skill(fingerprint)
+            if remote_skill:
+                with _db() as db:
+                    db.execute("""INSERT OR REPLACE INTO skills
+                        (fingerprint,name,technique,state,evidence_count,independent_reviews,updated_at)
+                        VALUES (?,?,?,?,?,?,?)""",
+                        (remote_skill["fingerprint"], remote_skill["name"], remote_skill["technique"],
+                         remote_skill["state"], int(remote_skill.get("evidence_count", 0)),
+                         int(remote_skill.get("independent_reviews", 0)), int(remote_skill.get("updated_at", 0))))
+                return remote_skill
+        except Exception as exc:
+            print("Neon skill read unavailable; trying Blob cache:", str(exc)[:180])
     if not row:
         try:
             client = _blob()
