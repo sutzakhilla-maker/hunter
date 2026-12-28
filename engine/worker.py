@@ -168,7 +168,7 @@ def persist_run_evidence(job, report_path, report_text):
     war_room_file = report_file.parent / "war-room.json"
     if war_room_file.is_file() and not war_room_file.is_symlink():
         war_room = json.loads(war_room_file.read_text())
-        api("hunter_job_evidence", "POST", body={
+        persist_evidence_row("hunter_job_evidence", {
             "job_id": ident, "evidence_type": "worker_event",
             "status": "recorded", "title": "Attack / fix / reviewer war-room state",
             "artifact_path": str(war_room_file.relative_to(ROOT)),
@@ -197,7 +197,7 @@ def persist_run_evidence(job, report_path, report_text):
             "verdict": verdict, "notes": notes,
             "evidence": {"report_path": str(report_file.relative_to(ROOT))},
         })
-        api("hunter_job_evidence", "POST", body={
+        persist_evidence_row("hunter_job_evidence", {
             "job_id": ident, "evidence_type": "independent_review",
             "status": verdict, "title": "Independent finding review",
             "artifact_path": str(report_file.relative_to(ROOT)),
@@ -220,7 +220,7 @@ def persist_run_evidence(job, report_path, report_text):
             "verdict": verdict,
             "evidence": verification,
         })
-        api("hunter_job_evidence", "POST", body={
+        persist_evidence_row("hunter_job_evidence", {
             "job_id": ident, "evidence_type": "fix_verification",
             "status": verdict, "title": "Proposed fix verification",
             "artifact_path": str(verification_file.relative_to(ROOT)),
@@ -247,7 +247,7 @@ def persist_run_evidence(job, report_path, report_text):
             "blob_pathname": replay.get("blob_pathname"),
             "error": replay.get("error") or replay.get("reason") or replay.get("blob_warning"),
         })
-        api("hunter_job_evidence", "POST", body={
+        persist_evidence_row("hunter_job_evidence", {
             "job_id": ident, "evidence_type": "simulation_replay",
             "status": replay_status, "title": "Daytona final-reproduction replay",
             "artifact_path": replay.get("artifact_archive"),
@@ -269,7 +269,7 @@ def persist_partial_evidence(job):
             if str(snapshot.get("job_id")) != ident:
                 continue
             run_path = str(war_room_file.relative_to(ROOT))
-            api("hunter_job_evidence", "POST", body={
+            persist_evidence_row("hunter_job_evidence", {
                 "job_id": ident, "evidence_type": "worker_event",
                 "status": "partial", "title": "Partial attack/fix/reviewer war-room checkpoint",
                 "artifact_path": run_path, "payload": snapshot,
@@ -280,7 +280,7 @@ def persist_partial_evidence(job):
                 status = replay.get("status", "inconclusive")
                 if status not in {"executed", "not_configured", "inconclusive", "failed"}:
                     status = "inconclusive"
-                api("hunter_simulation_runs", "POST", body={
+                persist_evidence_row("hunter_simulation_runs", {
                     "job_id": ident, "provider": replay.get("provider", "daytona"),
                     "sandbox_id": replay.get("sandbox_id"), "target_name": job.get("target_name", ""),
                     "target_digest": replay.get("target_digest"), "command": replay.get("command", []),
@@ -298,7 +298,7 @@ def persist_partial_evidence(job):
                 verdict = verification.get("verdict")
                 if verdict not in {"verified", "not_verified", "inconclusive"}:
                     verdict = "inconclusive"
-                api("hunter_fix_verifications", "POST", body={
+                persist_evidence_row("hunter_fix_verifications", {
                     "job_id": ident, "finding_ref": verification.get("finding_ref"),
                     "patch_ref": verification.get("patch_ref"),
                     "original_reproducer_passed": bool(verification.get("original_reproducer_passed")),
