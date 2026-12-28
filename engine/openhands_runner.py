@@ -6,6 +6,7 @@ as a patch for Hunter's independent review; this module never commits or deploys
 import difflib
 import os
 import platform
+import re
 import shutil
 import socket
 import tarfile
@@ -94,12 +95,25 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
     for number, llm_config in enumerate(candidates, 1):
         last = number == len(candidates)
         # Do not wait long on a busy model while another is still available.
-        retry = RETRY if last else {"num_retries": 3, "retry_min_wait": 8, "retry_max_wait": 30}
+        # "timeout" is per model call; the SDK default of 300 s made a stuck model take 20 minutes.
+        retry = {**RETRY, "timeout": 300} if last else {
+            "num_retries": 2, "retry_min_wait": 8, "retry_max_wait": 30, "timeout": 180}
         result = _run_once(target, instruction, progress, job_id, llm_config, retry)
         if last or not result.startswith("OPENHANDS_ERROR: Model request failed"):
             return result
-        message = f"{llm_config['model']} failed. Switching to {candidates[number]['model']}."
+        message = (f"{llm_config['model']} failed ({failure_reason(result, llm_config['api_key'])}). "
+                   f"Switching to {candidates[number]['model']}.")
         (progress or print)(message)
+
+
+def failure_reason(result, api_key):
+    """One short line saying why a model failed, with the key removed."""
+    text = result.split("\n", 1)[0].replace("OPENHANDS_ERROR: Model request failed: ", "")
+    if api_key:
+        text = text.replace(api_key, "***")
+    text = re.sub(r"Conversation run failed for id=[0-9a-f-]+: ", "", text)
+    text = re.sub(r"(nvapi|sk)-[A-Za-z0-9_-]+", "***", text)
+    return " ".join(text.split())[:160]
 
 
 def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
