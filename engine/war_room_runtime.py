@@ -34,7 +34,11 @@ def source_digest(root: str | Path) -> str:
 def create_room(target: str | Path, run_dir: str | Path, job_id: str | None = None) -> WarRoom:
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
-    limit = max(1, min(MAX_SIMULATIONS, int(os.getenv("HUNTER_SIMULATION_BUDGET", str(MAX_SIMULATIONS)))))
+    try:
+        requested_limit = int(os.getenv("HUNTER_SIMULATION_BUDGET", str(MAX_SIMULATIONS)))
+    except ValueError:
+        requested_limit = MAX_SIMULATIONS
+    limit = max(1, min(MAX_SIMULATIONS, requested_limit))
     room = WarRoom(str(job_id or run_dir.name), source_digest(target), simulation_limit=limit)
     save_room(room, run_dir)
     return room
@@ -50,3 +54,41 @@ def consume(room: WarRoom, run_dir: str | Path, *, environment: str) -> int:
     remaining = room.consume_simulations(1, environment=environment)
     save_room(room, run_dir)
     return remaining
+
+
+def record_finding(room: WarRoom, run_dir: str | Path, *, finding_id: str,
+                   title: str, hypothesis: str, reproduced: bool, severity: str,
+                   status: str, evidence: list[dict] | None = None,
+                   review_status: str | None = None, review_notes: str = "") -> None:
+    from security_war_room import Finding, ReviewStatus
+    room.add_finding(Finding(
+        finding_id=finding_id, title=title, hypothesis=hypothesis,
+        evidence=evidence or [], reproduced=reproduced,
+        severity=severity or "unknown", status=status,
+    ))
+    if review_status:
+        room.finding_decision(finding_id, ReviewStatus(review_status), review_notes)
+    save_room(room, run_dir)
+
+
+def record_fix(room: WarRoom, run_dir: str | Path, *, fix_id: str,
+               finding_id: str, summary: str, patch_ref: str,
+               verdict: str, regression_passed: bool,
+               exploit_no_longer_reproduces: bool,
+               patch_scope_matches: bool, reviewer_notes: str = "") -> None:
+    from security_war_room import FixCandidate, ReviewStatus
+    room.add_fix(FixCandidate(
+        fix_id=fix_id, finding_id=finding_id, summary=summary,
+        patch_ref=patch_ref,
+        regression_results=[{"passed": bool(regression_passed)}],
+    ))
+    review_status = ReviewStatus.APPROVED if verdict == "verified" else (
+        ReviewStatus.REJECTED if verdict == "rejected" else ReviewStatus.NEEDS_MORE_EVIDENCE
+    )
+    room.reviewer_decision(
+        fix_id, review_status, reviewer_notes,
+        regression_passed=regression_passed,
+        exploit_no_longer_reproduces=exploit_no_longer_reproduces,
+        patch_scope_matches=patch_scope_matches,
+    )
+    save_room(room, run_dir)
