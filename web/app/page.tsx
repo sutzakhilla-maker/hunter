@@ -10,6 +10,7 @@ import "./mobile.css";
 import "./bubbles.css";
 
 type Message = { role: "user" | "assistant"; content: string; at?: number };
+type UploadedFile = { id: string; filename: string; mimeType: string; extractedText: string; size: number };
 type AuthStage = "password" | "setup" | "totp" | "recovery";
 type ApprovalRequest = { id: string; target: string; instruction: string };
 type Conversation = { id: string; title: string; created_at: string; updated_at: string };
@@ -60,6 +61,11 @@ export default function Home() {
   const [profileRemoveAvatar, setProfileRemoveAvatar] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<UploadedFile[]>([]);
+  const [attachmentMenu, setAttachmentMenu] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [jobControlBusy, setJobControlBusy] = useState(false);
@@ -431,7 +437,7 @@ export default function Home() {
     const alive = () => controllers.current.get(id) === request;
     const shown = () => openChat.current === id;
     const activity = (value: string) => setRunActivity(id, value);
-    setMessages(next); setDraft("");
+    setMessages(next); setDraft(""); setAttachments([]);
     try {
       let data: any;
       try {
@@ -533,9 +539,15 @@ export default function Home() {
         </div>
         <div className="composerWrap">
           {error && <div className="error">{error}</div>}
+          {attachments.length > 0 && <div className="attachmentTray">{attachments.map(file => <div className="attachmentChip" key={file.id}><span>{file.mimeType.startsWith("image/") ? "▧" : "▤"}</span><span>{file.filename}</span><button type="button" onClick={() => setAttachments(old => old.filter(item => item.id !== file.id))} aria-label={"Remove " + file.filename}>×</button></div>)}</div>}
           <div className="composerRow"><form className={"composer" + (composerExpanded ? " expanded" : "")} onSubmit={send}>
-            <textarea ref={composerRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder="Message Hunter…" rows={1}/>
-            <div className="composeActions">{!replying && <button type="submit" className="sendButton" disabled={!!current || !draft.trim()} aria-label="Send message">{current ? "Sending…" : "Send ↑"}</button>}</div>
+            <input ref={imagePicker} type="file" accept="image/*" multiple hidden onChange={e => uploadFiles(e.target.files)} />
+            <input ref={filePicker} type="file" accept=".pdf,.docx,.txt,.md,.csv,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv,application/json" multiple hidden onChange={e => uploadFiles(e.target.files)} />
+            <div className="composerEntry"><div className="attachControl"><button className="attachPlus" type="button" onClick={() => setAttachmentMenu(v => !v)} aria-label="Add photos or files" aria-expanded={attachmentMenu}>＋</button>
+              {attachmentMenu && <div className="attachMenu"><button type="button" onClick={() => imagePicker.current?.click()}><span aria-hidden="true">▧</span> Photos</button><button type="button" onClick={() => filePicker.current?.click()}><span aria-hidden="true">▤</span> Files</button></div>}
+            </div>
+            <textarea ref={composerRef} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement)?.requestSubmit(); } }} placeholder={uploading ? "Processing attachment…" : "Message Hunter…"} rows={1}/></div>
+            <div className="composeActions">{!replying && <button type="submit" className="sendButton" disabled={!!current || uploading || (!draft.trim() && !attachments.length)} aria-label="Send message">{uploading ? "Processing…" : current ? "Sending…" : "Send ↑"}</button>}</div>
           </form>
           {(replying || controllableJob) && <button type="button" className="pauseRound" onClick={pauseWork} disabled={jobControlBusy} aria-label="Pause">{jobControlBusy ? "…" : <span aria-hidden="true" />}</button>}</div>
         </div>

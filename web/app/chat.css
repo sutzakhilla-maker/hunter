@@ -88,3 +88,19 @@ button.settingsRow{cursor:pointer}
 .profileDialog{max-height:min(88vh,820px);overflow:auto}
 .profileDialog .settingsSections{padding-bottom:4px}
 @media(max-width:600px){.messages article .bubble{max-width:88%;border-radius:16px}.settingsRow{padding:11px}.profileDialog{max-height:90vh}}
+
+/* Attachment launcher sits immediately before the message pill. */
+.composerEntry{display:flex;align-items:flex-end;gap:9px;min-width:0}
+.attachControl{position:relative;flex:0 0 auto}
+.attachPlus{width:34px;height:34px;border:1px solid rgba(190,205,225,.22);border-radius:50%;background:rgba(255,255,255,.07);color:#f1f4fa;font-size:23px;line-height:1;cursor:pointer}
+.attachPlus:hover{background:rgba(195,154,255,.18);border-color:rgba(195,154,255,.6)}
+.attachMenu{position:absolute;bottom:44px;left:0;z-index:30;display:grid;gap:4px;min-width:150px;padding:7px;border:1px solid rgba(190,205,225,.2);border-radius:12px;background:#20242d;box-shadow:0 12px 35px #0009}
+.attachMenu button{display:flex;align-items:center;gap:10px;padding:10px;border:0;border-radius:8px;background:transparent;color:#f4f5f8;text-align:left;cursor:pointer}
+.attachMenu button:hover{background:rgba(255,255,255,.08)}
+.attachMenu button span{font-size:18px;color:#c39aff}
+.attachmentTray{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 9px 2px}
+.attachmentChip{display:flex;align-items:center;gap:7px;max-width:100%;padding:6px 9px;border:1px solid rgba(190,205,225,.18);border-radius:10px;background:rgba(255,255,255,.055);color:#e9edf5;font-size:11px}
+.attachmentChip>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.attachmentChip>span:first-child{color:#c39aff}
+.attachmentChip button{border:0;background:none;color:#aaa;font-size:16px;cursor:pointer;padding:0 2px}
+.composer .composerEntry textarea{flex:1;min-width:0}
