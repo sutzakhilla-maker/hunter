@@ -147,7 +147,7 @@ def main():
                             "account substitutions, signer roles, transaction ordering, repeated calls, "
                             "cross-instruction sequences, timing, and boundary values. Do not merely change "
                             "the prose or repeat the same sequence. If the previous output shows a compile or "
-                            "setup failure, repair that harness instead.\nSource:\n{source}\n"
+                            f"setup failure, repair that harness instead.\nSource:\n{source}\n"
                             f"Previous test:\n{prior_test}\nPrevious output:\n{prior_output[-6000:]}")["test"]
                 for name, text in original.items():
                     safe_write(work, name, text)
