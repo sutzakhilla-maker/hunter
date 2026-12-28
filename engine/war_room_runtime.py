@@ -73,7 +73,7 @@ def record_finding(room: WarRoom, run_dir: str | Path, *, finding_id: str,
 def record_fix(room: WarRoom, run_dir: str | Path, *, fix_id: str,
                finding_id: str, summary: str, patch_ref: str,
                verdict: str, regression_passed: bool,
-               exploit_no_longer_reproduces: bool,
+               exploit_no_longer_reproduces: bool, review_verdict: str = "",
                patch_scope_matches: bool, reviewer_notes: str = "") -> None:
     room.add_fix(FixCandidate(
         fix_id=fix_id, finding_id=finding_id, summary=summary,
@@ -81,7 +81,7 @@ def record_fix(room: WarRoom, run_dir: str | Path, *, fix_id: str,
         regression_results=[{"passed": bool(regression_passed)}],
     ))
     review_status = ReviewStatus.APPROVED if verdict == "verified" else (
-        ReviewStatus.REJECTED if verdict == "rejected" else ReviewStatus.NEEDS_MORE_EVIDENCE
+        ReviewStatus.REJECTED if review_verdict == "REJECTED" else ReviewStatus.NEEDS_MORE_EVIDENCE
     )
     room.reviewer_decision(
         fix_id, review_status, reviewer_notes,
