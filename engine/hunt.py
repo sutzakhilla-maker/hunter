@@ -264,6 +264,36 @@ def main():
                         original[k].splitlines(True), v.splitlines(True), "a/" + k, "b/" + k))
                         for k, v in files.items())
                     break
+        fix_verification = None
+        if status == "reproduced and fixed (review the patch)" and patch:
+            reproducer_passed = "test invariant ... ok" in fix_out and "test sanity ... ok" in fix_out
+            regressions_passed = bool(baseline)
+            patch_scope_matches = bool(files) and all(name in original for name in files)
+            fix_check = second_opinion(
+                call, docs("SKEPTIC.md", "SAFETY.md"),
+                "Independently review this proposed remediation. Verify the original reproducer was not changed and now passes, the pre-existing baseline/regression suite passes, every modified path is inside the original source-file set, and the patch addresses the reported root cause without broad unrelated changes. Do not treat a model-generated patch or green test alone as proof. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
+                f"Finding: {json.dumps(h)}\\nOriginal source paths: {json.dumps(sorted(original))}\\n"
+                f"Proposed changed paths: {json.dumps(sorted(files))}\\nPatch:\\n{patch[:12000]}\\n"
+                f"Unchanged reproducer:\\n{test[:12000]}\\nRetest output:\\n{fix_out[-6000:]}\\n"
+                f"Baseline passed before patch: {baseline}"
+            )
+            fix_review_passed = fix_check.get("verdict") == "CONFIRMED" and bool(fix_check.get("independent", False))
+            fix_verification = {
+                "finding_ref": f"hypothesis_{n}",
+                "patch_ref": f"runs/{run.name}/fix_{n}.patch",
+                "original_reproducer_passed": reproducer_passed,
+                "regressions_passed": regressions_passed,
+                "patch_scope_matches": patch_scope_matches,
+                "independent_review_passed": fix_review_passed,
+                "verdict": "verified" if all((reproducer_passed, regressions_passed, patch_scope_matches, fix_review_passed)) else "not_verified",
+                "review_notes": str(fix_check.get("reason", ""))[:4000],
+                "retest_output": fix_out[-6000:],
+            }
+            (run / f"fix-verification_{n}.json").write_text(json.dumps(fix_verification, indent=2))
+            report.append("Fix reviewer: " + str(fix_check.get("verdict", "NEEDS WORK")) +
+                          " independent=" + str(bool(fix_check.get("independent", False))) +
+                          ": " + str(fix_check.get("reason", ""))[:1200])
+            report.append("Fix verification: " + fix_verification["verdict"])
         (work / test_rel).unlink(missing_ok=True)
         for name, text in original.items():
             safe_write(work, name, text)
