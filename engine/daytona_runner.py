@@ -41,7 +41,7 @@ def validate_source_archive(path: Path) -> None:
             lowered = [part.lower() for part in name.parts]
             sensitive_parts = {
                 ".git", ".npmrc", ".netrc", ".pypirc", ".ssh", ".aws", ".azure",
-                ".kube", ".docker", ".terraform", ".secrets", "secrets", "credentials",
+                ".kube", ".docker", ".terraform", ".secrets", "secrets", "credentials", "gcloud", "gh", "gcloud", "gh",
                 "wallets", ".git-credentials", "id_rsa", "id_ed25519", "id_ecdsa",
                 "id_dsa", "wallet.json", "terraform.tfstate", "terraform.tfstate.backup",
             }
