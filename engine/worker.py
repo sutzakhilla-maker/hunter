@@ -162,11 +162,12 @@ def persist_run_evidence(job, report_path, report_text):
         if not (lowered.startswith("skeptic:") or lowered.startswith("independent challenge:")
                 or lowered.startswith("independent review:")):
             continue
-        if "confirmed" in lowered:
+        decision = line.split(":", 1)[1].strip().upper()
+        if decision.startswith("CONFIRMED"):
             verdict = "confirmed"
-        elif "rejected" in lowered:
+        elif decision.startswith("REJECTED"):
             verdict = "rejected"
-        elif "needs work" in lowered or "needs more evidence" in lowered:
+        elif decision.startswith(("NEEDS WORK", "NEEDS MORE EVIDENCE", "NEEDS_MORE_EVIDENCE")):
             verdict = "needs_more_evidence"
         else:
             continue
