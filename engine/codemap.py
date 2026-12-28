@@ -100,7 +100,7 @@ def value_paths(functions):
     return paths
 
 
-def summary(files, limit=8000):
+def summary(files, limit=64000):
     if Parser is None:
         return ""
     functions, leads = analyse(files)
