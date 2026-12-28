@@ -4,7 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from pathlib import Path
+
+_last_followup_poll = 0.0
 
 try:
     from .security_war_room import MAX_SIMULATIONS, Finding, FixCandidate, ReviewStatus, WarRoom
@@ -101,6 +104,11 @@ def record_fix(room: WarRoom, run_dir: str | Path, *, fix_id: str,
 def collect_followups(room: WarRoom, run_dir: str | Path, job_id: str | None,
                       collected: list[str]) -> list[str]:
     """Consume queued operator messages at safe audit checkpoints after resume."""
+    global _last_followup_poll
+    now = time.monotonic()
+    if now - _last_followup_poll < 2.0:
+        return collected
+    _last_followup_poll = now
     try:
         from .job_messages import poll_job_messages
     except ImportError:
