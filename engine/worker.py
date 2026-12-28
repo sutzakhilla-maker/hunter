@@ -398,7 +398,7 @@ def run_job(job, on_progress=None):
         try: persist_partial_evidence(job)
         except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
         return "rejected", with_activity("Audit execution was stopped by a job cancellation request.", steps)
-    found = re.search(r"Report: (runs/[\\w-]+/report\\.md)", output)
+    found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)
     if code or not found:
         try: persist_partial_evidence(job)
         except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
