@@ -92,6 +92,8 @@ def main():
     work=run/"work"
     shutil.copytree(target,work,symlinks=False,ignore=shutil.ignore_patterns(".git","node_modules","target","build","artifacts","cache",".env*","*.key","*.pem"))
     (work/".hunter-home").mkdir()
+    from war_room_runtime import consume as consume_simulation, create_room, record_finding, save_room
+    war_room = create_room(target, run, os.getenv("HUNTER_JOB_ID"))
     cfg=profile(kind,work)
     progress(f"Preparing isolated {kind} project dependencies...")
     code,log=docker(work,cfg["install"],network=True,timeout=3600)
@@ -148,6 +150,11 @@ def main():
                 if not test_code.strip(): output="Empty generated test"; continue
                 rel=cfg["test_path"]
                 path=work/rel; path.parent.mkdir(parents=True,exist_ok=True); path.write_text(test_code)
+                try:
+                    consume_simulation(war_room, run, environment="unit_test")
+                except RuntimeError as exc:
+                    status, output, exit_code = "BUDGET_EXHAUSTED", str(exc), 125
+                    break
                 exit_code,output=docker(work,cfg["test"],network=False,timeout=1800)
                 # Classify from test-runner output only; compile errors are harness failures.
                 sanity=bool(re.search(r"(sanity|normalPath|normal_path).*?(PASS|ok)",output,re.I|re.S))
@@ -162,12 +169,26 @@ def main():
             previous,previous_log=test_code,output
             if status in {"REPRODUCED","HARNESS_FAILURE","BUDGET_EXHAUSTED"}: final=status; break
             final="NOT_REPRODUCED"
+        locally_reproduced = final == "REPRODUCED"
         reviewer=""
+        verdict = {}
         if final=="REPRODUCED":
             verdict=second_opinion(call,"Independently challenge this local exploit. Verify it uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control changed, uses no privileged impersonation, includes a valid control scenario, and measures the claimed state/value impact. Reject manufactured success from weakened target logic. Return verdict CONFIRMED, REJECTED or NEEDS WORK with reason.",
               f"Hypothesis: {json.dumps(h)}\nTest:\n{previous}\nOutput:\n{previous_log[-7000:]}")
             reviewer=f"{verdict.get('verdict')} independent={verdict.get('independent',False)}: {verdict.get('reason','')}"
             if verdict.get("verdict")!="CONFIRMED" or not verdict.get("independent",False): final="NEEDS_INDEPENDENT_VERIFICATION"
+        finding_review = None
+        if verdict:
+            finding_review = ("approved" if verdict.get("verdict") == "CONFIRMED" and verdict.get("independent", False)
+                              else "rejected" if verdict.get("verdict") == "REJECTED" else "needs_more_evidence")
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{n}", title=title,
+            hypothesis=json.dumps(h, ensure_ascii=False)[:5000],
+            reproduced=locally_reproduced, severity=str(h.get("severity", "unknown")),
+            status=final, evidence=[{"command": cfg["test"], "variants": len(records),
+                                     "output_tail": previous_log[-3000:]}],
+            review_status=finding_review, review_notes=reviewer,
+        )
         daytona_replay = None
         if final == "REPRODUCED":
             from daytona_verify import learning_note, replay_final_reproduction
@@ -189,6 +210,7 @@ def main():
         if final in {"HARNESS_FAILURE","BUDGET_EXHAUSTED"}: report.append("No security conclusion: harness failure or reasoning budget exhaustion.")
         (run/"report.md").write_text("\n".join(report)+"\n")
     (run/"report.md").write_text("\n".join(report)+"\n")
+    save_room(war_room, run)
     artifacts.save(run)
     print(f"Completed {kind} local investigation. Report: {run.relative_to(ROOT)}/report.md")
 
