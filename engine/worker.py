@@ -3,7 +3,7 @@ Start in the Codespace: python3 engine/worker.py"""
 import json, os, re, secrets, signal, subprocess, sys, threading, time, urllib.parse, urllib.request
 from collections import deque
 from pathlib import Path
-from guard import authorised
+from guard import find_symlinks
 from repair import open_pr
 import lessons
 import approvals
@@ -158,10 +158,16 @@ def run_job(job, on_progress=None):
         return train(job, instruction.split(":", 1)[-1].strip(), on_progress)
     is_self = name == "hunter-self"
     target = ROOT if is_self else ROOT / "targets" / name
-    if not is_self and not authorised(ROOT, target):
+    if not is_self and not target.is_dir():
         restore(name)
-    if not is_self and not authorised(ROOT, target):
-        return "rejected", f"targets/{name} is not authorised. Prepare it with the permission confirmation first."
+    if not is_self and not target.is_dir():
+        return "rejected", f"targets/{name} is not prepared. Prepare the repository snapshot first."
+    if not is_self:
+        if not target.resolve().is_relative_to((ROOT / "targets").resolve()):
+            return "rejected", "Target path is outside the local targets directory."
+        links = find_symlinks(target)
+        if links:
+            return "rejected", "Refusing target containing symlinks: " + ", ".join(links[:5])
     steps = []
 
     def on_step(message):
