@@ -71,6 +71,8 @@ def main():
     shutil.copytree(target, work, symlinks=True,
                     ignore=shutil.ignore_patterns(".git", ".env*", "node_modules", "out", "cache", "broadcast", "artifacts"))
     atexit.register(shutil.rmtree, work, ignore_errors=True)
+    from war_room_runtime import consume as consume_simulation, create_room, record_finding, save_room
+    war_room = create_room(target, run, os.getenv("HUNTER_JOB_ID"))
     progress("Building and running the existing Foundry test suite in an offline sandbox...")
     baseline_code, baseline_log = docker(work, "forge test -vvv", network=False, timeout=3600)
     (run / "baseline.log").write_text(baseline_log)
@@ -138,6 +140,11 @@ def main():
                     output, exit_code = "Model returned an empty test.", 1
                     continue
                 safe_write(work, test_rel, test_code)
+                try:
+                    consume_simulation(war_room, run, environment="unit_test")
+                except RuntimeError as exc:
+                    output, exit_code, status = str(exc), 125, "BUDGET_EXHAUSTED"
+                    break
                 exit_code, output = docker(work, f"forge test --match-path {test_rel} -vvvv", network=False, timeout=1800)
                 lines = output.splitlines()
                 sanity_ok = any("testSanity" in line and "[PASS]" in line for line in lines)
@@ -162,13 +169,27 @@ def main():
                 break
             final_status = "NOT_REPRODUCED"
 
+        locally_reproduced = final_status == "REPRODUCED"
         reviewer_note = ""
+        check = {}
         if final_status == "REPRODUCED":
             check = second_opinion(call, "Challenge this EVM exploit claim independently. Verify the test uses the actual target implementation and meaningful configuration, retains unrelated protections, demonstrates attacker-reachable control manipulation if any control was changed, does not impersonate privileged actors, includes a valid control scenario, and measures the claimed state/value impact. Reject tests that manufacture success by weakening target logic. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
                 f"Hypothesis: {json.dumps(hypothesis)}\nTest:\n{previous_test}\nExecution output:\n{previous_output[-8000:]}")
             reviewer_note = f"{check.get('verdict')}: {check.get('reason')} (independent={check.get('independent', False)})"
             if check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 final_status = "NEEDS_INDEPENDENT_VERIFICATION"
+        finding_review = None
+        if check:
+            finding_review = ("approved" if check.get("verdict") == "CONFIRMED" and check.get("independent", False)
+                              else "rejected" if check.get("verdict") == "REJECTED" else "needs_more_evidence")
+        record_finding(
+            war_room, run, finding_id=f"hypothesis_{index}", title=title,
+            hypothesis=json.dumps(hypothesis, ensure_ascii=False)[:5000],
+            reproduced=locally_reproduced, severity=str(hypothesis.get("severity", "unknown")),
+            status=final_status, evidence=[{"command": ["forge", "test", "--match-path", test_rel, "-vvvv"],
+                                            "variants": len(variants), "output_tail": previous_output[-3000:]}],
+            review_status=finding_review, review_notes=reviewer_note,
+        )
         daytona_replay = None
         if final_status == "REPRODUCED":
             from daytona_verify import learning_note, replay_final_reproduction
@@ -199,6 +220,7 @@ def main():
         (run / "report.md").write_text("\n".join(report) + "\n")
 
     (run / "report.md").write_text("\n".join(report) + "\n")
+    save_room(war_room, run)
     artifacts.save(run)
     print(f"Done. {calls} model calls. Report: {run.relative_to(ROOT)}/report.md")
 
