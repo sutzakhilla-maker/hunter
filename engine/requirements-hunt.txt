@@ -1,0 +1,3 @@
+z3-solver>=4.13,<6
+tree-sitter>=0.25,<0.28
+tree-sitter-rust>=0.23,<0.25

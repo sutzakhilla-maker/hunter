@@ -12,6 +12,7 @@ from llm_config import chat_config, complete, parse_json
 from progress import report as progress
 from reviewer import second_opinion
 from sandbox import docker
+import solver
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))))
@@ -87,7 +88,8 @@ def main():
     progress("Generating competing EVM exploit hypotheses...")
     hypotheses = call(system, f"Instruction: {instruction}\nSource:\n{source}\n"
                      'Return {"hypotheses":[{"title":"","severity":"","invariant":"","path":"","evidence":""}]} '
-                     "with up to 8 high-value hypotheses, best first. Avoid generic style findings.") .get("hypotheses", [])[:8]
+                     "with up to 8 high-value hypotheses, best first. Avoid generic style findings.\n" + solver.PROMPT) .get("hypotheses", [])[:8]
+    solver.annotate(hypotheses)
 
     report = [f"# Hunter EVM exploit report: {target.name}", f"Instruction: {instruction}",
               f"Solidity files reviewed: {len(source_files)}",
@@ -163,7 +165,9 @@ def main():
             if check.get("verdict") != "CONFIRMED" or not check.get("independent", False):
                 final_status = "NEEDS_INDEPENDENT_VERIFICATION"
         report += ["", f"## {index}. {title}", f"Severity estimate: {hypothesis.get('severity', 'unknown')}",
-                   f"Invariant: {hypothesis.get('invariant', '')}", f"Attack path: {hypothesis.get('path', '')}",
+                   f"Invariant: {hypothesis.get('invariant', '')}",
+                   f"Math check of the model's formula (not proof about the code): {json.dumps(hypothesis.get('solver', 'none'))}",
+                   f"Attack path: {hypothesis.get('path', '')}",
                    f"Result: {final_status}", f"Executed variants: {len(variants)}"]
         for variant, status, code in variants:
             report.append(f"- Variant {variant}: {status}; exit_code={code}; artifacts=hypothesis_{index}_variant_{variant}.t.sol/.log")
