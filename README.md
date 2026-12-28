@@ -3,7 +3,7 @@
 Bug hunting assistant for programs you own or are authorised to test.
 
 - **Discovery:** protocols across blockchain ecosystems.
-- **Auditing:** Solana/Anchor uses the dedicated local test pipeline; other repositories receive source-only heuristic review until an ecosystem-specific test adapter is available.
+- **Auditing:** Solana/Anchor uses the dedicated LiteSVM local exploit pipeline. Foundry EVM/Solidity projects use a dedicated local exploit engine with up to 10 materially distinct attack variants per hypothesis, Foundry execution, raw test artifacts, and an independent skeptic gate. Other ecosystems remain source-review-only until their own local runtime adapters are installed and validated.
 - **Review:** every finding and patch needs a human check.
 
 ## Secrets
@@ -72,6 +72,9 @@ Confirmed targets are also saved in `hunter_approved_targets`, so a new Codespac
 ```bash
 docker build -t hunter-sandbox engine
 python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
+```
+
+For Foundry EVM repositories, `hunt.py` automatically routes to `engine/evm_hunt.py`. The sandbox image includes Foundry, and generated tests run with Docker networking disabled. The baseline `forge test` suite must pass before exploit hypotheses are tested. Generated attack tests and raw logs are saved under the run directory. A candidate is only eligible for confirmation when the sanity test passes, the invariant test fails with `HUNTER_INVARIANT_BROKEN`, and an independent reviewer confirms attacker reachability and impact. Hardhat-only projects and non-EVM ecosystems do not yet receive this deep execution path.
 ```
 
 ## OpenHands coding tasks from Hunter
