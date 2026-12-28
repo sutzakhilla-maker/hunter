@@ -114,7 +114,7 @@ The Daytona replay is an independent runtime cross-check, not an automatic secon
 
 ## OpenHands coding tasks from Hunter
 
-OpenHands is integrated into the existing Codespaces worker through the official Software Agent SDK and its DockerWorkspace backend. It runs in a disposable Docker workspace, receives a filtered snapshot of a prepared `targets/NAME` directory, and returns a patch under `runs/`. It does not modify the original target, push commits, deploy, or receive Hunter's GitHub/Supabase credentials.
+OpenHands is integrated into the existing Codespaces worker through the official Software Agent SDK and its DockerWorkspace backend. It runs in a disposable Docker workspace, receives a filtered snapshot of a prepared `targets/NAME` directory, and returns a patch under `runs/`. It does not modify the original target, push commits, or deploy. The trusted Codespaces supervisor retains the minimum Supabase session-control access needed to pause/resume the job; those credentials are not forwarded into the Docker workspace or agent context.
 
 Install the SDK in the Codespace:
 
