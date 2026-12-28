@@ -22,6 +22,9 @@ def docs(*names):
     adversarial = ROOT / "hunter" / "ADVERSARIAL_REASONING.md"
     if adversarial.is_file() and "ADVERSARIAL_REASONING.md" not in selected:
         selected.append("ADVERSARIAL_REASONING.md")
+    legal_charter = ROOT / "hunter" / "LEGAL_BOUNTY_RESEARCH.md"
+    if legal_charter.is_file() and "LEGAL_BOUNTY_RESEARCH.md" not in selected:
+        selected.append("LEGAL_BOUNTY_RESEARCH.md")
     return "\n\n".join((ROOT / "hunter" / n).read_text() for n in selected)
 
 def call(system, user):
