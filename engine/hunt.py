@@ -319,6 +319,13 @@ def main():
             report.append(f"Patch: fix_{n}.patch")
         with lessons_file.open("a") as f:
             f.write(json.dumps({"title": title, "result": status}) + "\n")
+        fix_learning_note = "not_run"
+        if fix_verification:
+            fix_learning_note = "; ".join(
+                f"{key}={fix_verification.get(key)}"
+                for key in ("verdict", "original_reproducer_passed", "regressions_passed",
+                            "patch_scope_matches", "independent_review_passed")
+            )
         try:
             from learning_core import record_experiment
             record_experiment(
@@ -326,7 +333,7 @@ def main():
                 focus=instruction,
                 hypothesis=title + " | " + str(h.get("invariant", "")),
                 result=status,
-                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict + " | Daytona replay=" + learning_note(daytona_replay) + " | fix verification=" + json.dumps(fix_verification or {"verdict": "not_run"}, ensure_ascii=False),
+                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict + " | Daytona replay=" + learning_note(daytona_replay) + " | fix verification=" + fix_learning_note,
             )
         except (OSError, ValueError) as exc:
             print("Learning memory unavailable; audit continues:", exc)
