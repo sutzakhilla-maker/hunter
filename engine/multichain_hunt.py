@@ -192,10 +192,18 @@ def main():
         daytona_replay = None
         if final == "REPRODUCED":
             from daytona_verify import learning_note, replay_final_reproduction
-            daytona_replay = replay_final_reproduction(
-                work, ["bash", "-lc", cfg["test"]],
-                job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
-            )
+            try:
+                consume_simulation(war_room, run, environment="daytona_sandbox")
+            except RuntimeError as exc:
+                daytona_replay = {"status": "inconclusive", "provider": "daytona",
+                                  "reason": str(exc), "network_policy": "block_all",
+                                  "command": ["bash", "-lc", cfg["test"]]}
+                (run / "daytona-evidence.json").write_text(json.dumps(daytona_replay, indent=2))
+            else:
+                daytona_replay = replay_final_reproduction(
+                    work, ["bash", "-lc", cfg["test"]],
+                    job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+                )
             report.append("Daytona replay: " + json.dumps(daytona_replay, ensure_ascii=False)[:5000])
         record_learning(target=target.name, focus=instruction + " " + kind,
                         hypothesis=title + " | " + str(h.get("invariant", "")),
