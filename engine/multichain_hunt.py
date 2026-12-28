@@ -242,6 +242,12 @@ def main():
         if final=="NOT_REPRODUCED": report.append("No exploit reproduced; this is not proof of safety.")
         if final in {"HARNESS_FAILURE","BUDGET_EXHAUSTED"}: report.append("No security conclusion: harness failure or reasoning budget exhaustion.")
         (run/"report.md").write_text("\n".join(report)+"\n")
+    followup_count_before_finish = len(followup_instructions)
+    followup_instructions = collect_followups(war_room, run, os.getenv("HUNTER_JOB_ID"), followup_instructions)
+    late_followups = followup_instructions[followup_count_before_finish:]
+    if late_followups:
+        report.append("Operator follow-up received after the final test checkpoint; not executed in this run: " +
+                      json.dumps(late_followups, ensure_ascii=False))
     (run/"report.md").write_text("\n".join(report)+"\n")
     save_room(war_room, run)
     artifacts.save(run)
