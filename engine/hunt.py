@@ -18,7 +18,11 @@ MAX_ATTACK_VARIANTS = max(1, min(12, int(os.getenv("MAX_ATTACK_VARIANTS", "10"))
 calls = 0
 
 def docs(*names):
-    return "\n\n".join((ROOT / "hunter" / n).read_text() for n in names)
+    selected = list(names)
+    adversarial = ROOT / "hunter" / "ADVERSARIAL_REASONING.md"
+    if adversarial.is_file() and "ADVERSARIAL_REASONING.md" not in selected:
+        selected.append("ADVERSARIAL_REASONING.md")
+    return "\n\n".join((ROOT / "hunter" / n).read_text() for n in selected)
 
 def call(system, user):
     global calls
