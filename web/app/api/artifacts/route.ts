@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
       cursor = result.hasMore ? result.cursor : undefined;
     } while (cursor);
     // Run names start with the date, so reverse order is newest first.
-    return page("Saved runs", folders.sort().reverse().slice(0, 100).map(f => {
+    return page("Saved runs", folders.sort().reverse().slice(0, 1000).map(f => {
       const name = f.slice(5).replace(/\/$/, "");
       return [`/api/artifacts?run=${encodeURIComponent(name)}`, name];
     }));
