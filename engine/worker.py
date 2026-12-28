@@ -156,6 +156,15 @@ def persist_run_evidence(job, report_path, report_text):
         "blob_pathname": None,
         "payload": payload,
     })
+    war_room_file = report_file.parent / "war-room.json"
+    if war_room_file.is_file() and not war_room_file.is_symlink():
+        war_room = json.loads(war_room_file.read_text())
+        api("hunter_job_evidence", "POST", body={
+            "job_id": ident, "evidence_type": "worker_event",
+            "status": "recorded", "title": "Attack / fix / reviewer war-room state",
+            "artifact_path": str(war_room_file.relative_to(ROOT)),
+            "payload": war_room,
+        })
     review_lines = []
     for line in report_text.splitlines():
         lowered = line.lower()
