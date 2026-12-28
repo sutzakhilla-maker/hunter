@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           text: [text],
           target_lang: targetLanguageCode,
-          ...(sourceLanguageCode ? { source_lang: sourceLanguageCode } :)
+          ...(sourceLanguageCode ? { source_lang: sourceLanguageCode } : {})
         }),
         cache: "no-store",
         signal: controller.signal
