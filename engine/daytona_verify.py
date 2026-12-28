@@ -11,6 +11,7 @@ import json
 import os
 import tarfile
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -51,7 +52,7 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     evidence_path = run_dir / "daytona-evidence.json"
-    started_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+    started_at = datetime.now(timezone.utc).isoformat()
     if not os.getenv("DAYTONA_API_KEY"):
         result = {"status": "not_configured", "provider": "daytona", "job_id": job_id,
                   "command": argv, "network_policy": "block_all", "exit_code": None,
