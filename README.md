@@ -101,7 +101,17 @@ python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
 
 For Foundry EVM repositories, `hunt.py` automatically routes to `engine/evm_hunt.py`. The sandbox image includes Foundry, and generated tests run with Docker networking disabled. The baseline `forge test` suite must pass before exploit hypotheses are tested. Generated attack tests and raw logs are saved under the run directory. A candidate is only eligible for confirmation when the sanity test passes, the invariant test fails with `HUNTER_INVARIANT_BROKEN`, and an independent reviewer confirms attacker reachability and impact. Hardhat-only, Sui Move, Aptos Move, Cosmos SDK Go and TON projects are routed to `engine/multichain_hunt.py`. It prepares dependencies in a disposable container, runs the ecosystem's existing baseline suite, then generates up to 24 materially distinct exploit-test variants per hypothesis by default (configurable up to 64) and executes them offline. Test source and raw logs are preserved. Sui/Aptos require the matching CLI in the sandbox; the image attempts to install both. Cosmos uses the repository's Go test harness (not a full live-chain node), and TON uses the repository's Blueprint/Jest sandbox. A baseline failure or unavailable runtime stops the audit without a security conclusion. These adapters still need real sample-repository smoke tests before being treated as production-validated.
 
-## OpenHands coding tasks from Hunter
+## Hunter execution and evidence lifecycle
+
+- Chat `start_audit` queues a Hunter-native investigation. The Codespaces worker routes the repository to the Solana, Foundry/EVM, supported multichain, or general source-review engine. It no longer silently sends every audit straight to OpenHands.
+- `start_openhands_task` is the separate explicit route for coding, debugging, and patch work. Legacy queued jobs prefixed `OpenHands:` remain supported.
+- After a local exploit test passes and the independent reviewer confirms it, the engine attempts one final reproduction in a fresh Daytona sandbox when `DAYTONA_API_KEY` is configured. Daytona is used only for this final replay, not as the always-on worker or for dependency downloads. The snapshot is sanitized, bounded, and executed with network access blocked. A missing key, unavailable SDK/image, oversized snapshot, timeout, or failed setup is recorded as inconclusive/unavailable; it does not upgrade or erase the original local verdict.
+- The trusted Codespaces worker persists audit reports and Daytona replay metadata in Supabase tables `hunter_job_evidence` and `hunter_simulation_runs`. The additive schema is in `supabase/migrations/20261228180640_hunter_evidence_lifecycle.sql`.
+- Neon remains the learning store. Validated-engine experiment records include the Daytona replay result as evidence context; Neon does not dispatch jobs, authorize live tests, or control simulations.
+- Vercel Blob remains private artifact storage. A database Blob pathname is only recorded when the upload returns one; local run paths remain the fallback evidence reference.
+
+The Daytona replay is an independent runtime cross-check, not an automatic second reviewer. A nonzero exit must be interpreted against the reproducer's sanity and exploit assertions; it is not by itself proof of an exploit.
+\n## OpenHands coding tasks from Hunter
 
 OpenHands is integrated into the existing Codespaces worker through the official Software Agent SDK and its DockerWorkspace backend. It runs in a disposable Docker workspace, receives a filtered snapshot of a prepared `targets/NAME` directory, and returns a patch under `runs/`. It does not modify the original target, push commits, deploy, or receive Hunter's GitHub/Supabase credentials.
 
