@@ -473,7 +473,8 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
       messages,
       emit,
       3,
-      signal
+      signal,
+      conversationId
     );
     if (signal?.aborted) return NextResponse.json({ error: PAUSED_REPLY }, { status: 409 });
     const finalReply = await evaluateFinalAnswer(messages, draftReply, emit, signal);
