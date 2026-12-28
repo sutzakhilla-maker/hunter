@@ -102,12 +102,12 @@ def main():
     if code:
         progress("Dependency download failed.")
         (run / "prepare.log").write_text(log)
-        raise SystemExit(f"Dependency download failed. See {run}/prepare.log\\n{log[-2000:]}")
+        raise SystemExit(f"Dependency download failed. See {run}/prepare.log\n{log[-2000:]}")
     code, log = docker(work, f"{build} && cargo test -p {pkg} --no-run", network=False, timeout=3600)
     if code:
         progress("Offline build failed.")
         (run / "prepare.log").write_text(log)
-        raise SystemExit(f"Offline build failed. See {run}/prepare.log\\n{log[-2000:]}")
+        raise SystemExit(f"Offline build failed. See {run}/prepare.log\n{log[-2000:]}")
     progress("Running the tests...")
     baseline = docker(work, f"{build} && cargo test -p {pkg}")[0] == 0
     progress("Existing tests passed." if baseline else "Existing tests failed before any changes.")
