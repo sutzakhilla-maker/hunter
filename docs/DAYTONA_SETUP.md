@@ -7,8 +7,9 @@ Hunter creates and deletes its own disposable Daytona sandboxes. **Do not manual
 1. Sign in to [Daytona](https://app.daytona.com/).
 2. Ensure the organization has Linux sandboxes enabled and sufficient project quota/balance.
 3. Create a project API key with permission to create, inspect, execute in, and delete sandboxes.
-4. Build and publish the Hunter sandbox image from `engine/Dockerfile` to a registry Daytona can pull from. Use a versioned tag or immutable digest, not `:latest`.
-5. If the registry is private, configure registry access in Daytona; never put registry credentials in the source archive or sandbox command.
+4. Build and publish the Hunter sandbox image from `engine/Dockerfile` to GHCR. The repository workflow publishes `ghcr.io/sutzakhilla-maker/hunter-sandbox`; use a versioned tag or immutable digest, not `:latest`.
+5. Import/register that OCI image in your Daytona project (the image reference passed to `daytona.v2.create()` must be a Daytona-registered image name or `img_...` ID, not an unregistered raw GHCR URL). For example, with the Daytona v2 Python SDK: `daytona.v2.images.pull("ghcr.io/sutzakhilla-maker/hunter-sandbox:<version-tag>", name="hunter-sandbox-v1")`. If GHCR is private, configure the registry credential in Daytona first; never put registry credentials in the source archive or sandbox command.
+6. Set `HUNTER_DAYTONA_IMAGE=hunter-sandbox-v1` (or the returned `img_...` ID) in Codespaces.
 
 No pre-created sandbox is needed. The image is a reusable template; each job receives a fresh sandbox from it.
 
