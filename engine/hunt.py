@@ -55,8 +55,12 @@ def main():
     if os.getenv("PROGRAM"):
         manifests = [m for m in manifests if m.parent.name == os.environ["PROGRAM"]]
     if not manifests or not any(is_anchor(m) for m in manifests):
-        print("No Anchor program detected; routing to the general defensive source-review adapter.")
-        result = subprocess.run([sys.executable, "engine/general_audit.py", sys.argv[1], instruction], cwd=ROOT)
+        if (target / "foundry.toml").is_file():
+            print("Foundry project detected; routing to deep local EVM exploit testing.")
+            result = subprocess.run([sys.executable, "engine/evm_hunt.py", sys.argv[1], instruction], cwd=ROOT)
+        else:
+            print("No Anchor or Foundry project detected; routing to general source review.")
+            result = subprocess.run([sys.executable, "engine/general_audit.py", sys.argv[1], instruction], cwd=ROOT)
         raise SystemExit(result.returncode)
     manifests = [m for m in manifests if is_anchor(m)]
     progress("Looking through the project structure: " + ", ".join(m.parent.name for m in manifests[:5]))
