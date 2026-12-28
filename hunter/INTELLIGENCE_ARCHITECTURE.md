@@ -88,3 +88,20 @@ Treat images as first-class evidence. Support OCR, diagram interpretation, chart
 4. Add compiler and execution adapters incrementally, driven by supported target ecosystems.
 5. Add multimodal image ingestion, OCR, translation, and artifact references.
 6. Benchmark comprehension, hypothesis quality, reproducibility, false-positive rate, and repair regression success.
+
+## Natural-language comprehension benchmark
+
+Before describing comprehension as reliable, evaluate it against a fixed benchmark containing:
+- informal, misspelled, incomplete, and conversational requests;
+- pronouns and references that require conversation context;
+- requests with hidden constraints and conflicting requirements;
+- long documents with claims, dates, numbers, definitions, and contradictions;
+- diagrams and screenshots with OCR noise, ambiguous labels, and spatial relationships;
+- research topics requiring prerequisite concepts and source cross-checking;
+- requests where the best answer is an explanation or plan rather than code;
+- requests where a concise clarification is necessary;
+- prompt-injection text embedded in documents and retrieved pages.
+
+Score intent identification, constraint retention, reference resolution, factual grounding, uncertainty calibration, useful clarification, plain-language explanation, and correct tool selection separately. Include adversarial and ordinary examples. A fluent answer is not proof of comprehension.
+
+For each benchmark case, preserve the input, expected intent/constraints, acceptable interpretations, prohibited assumptions, expected evidence or action, and a human-reviewed scoring rubric. Run regression comparisons whenever the system prompt, model, or retrieval strategy changes.
