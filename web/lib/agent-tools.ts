@@ -452,7 +452,7 @@ export async function runAgentToolLoop(
           } else {
             emit("Action passed the intent and authorization check.");
             emit("Executing discovered tool: " + name);
-            result = await execute(name, rawArgs, emit);
+            result = await execute(name, rawArgs, emit, conversationId);
           }
         } catch (error) {
           result = { error: "Action blocked because its independent intent check could not complete: " + (error instanceof Error ? error.message : "unknown evaluator error") };
