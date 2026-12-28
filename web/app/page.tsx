@@ -26,6 +26,21 @@ function keepPending(chat: string, run: { runId: string; text: string } | null) 
 }
 type Memory = { id: string; content: string; category: string; importance: number; active: boolean };
 
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return <button type="button" className="copyMessage" aria-label={copied ? "Copied" : "Copy message"} title={copied ? "Copied" : "Copy"}
+    onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {copied ? <path d="M5 13l4 4L19 7" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1" /></>}
+    </svg>
+  </button>;
+}
+
 function renderMessage(content: string) {
   const parts = content.split(/(https?:\/\/[^\s<>()]+|www\.[^\s<>()]+|\*\*[^*]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))/g);
   return parts.map((part, index) => {
@@ -525,7 +540,7 @@ export default function Home() {
             <p className="muted intro">Paste a website, repository, or contract to begin.</p>
           </div> : <div className="messages">
 
-            {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar" aria-label={profileName}>{profileImage ? <img src={profileImage} alt="" /> : profileName.slice(0, 2).toUpperCase()}</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? profileName.toUpperCase() : "HUNTER"}</div><p className="messageText">{renderMessage(m.content)}</p></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
+            {messages.map((m,i) => <Fragment key={i}><article className={m.role}>{m.role === "user" ? <div className="avatar userAvatar" aria-label={profileName}>{profileImage ? <img src={profileImage} alt="" /> : profileName.slice(0, 2).toUpperCase()}</div> : <AgentAvatar />}<div className="bubble"><div className="who">{m.role === "user" ? profileName.toUpperCase() : "HUNTER"}</div><p className="messageText">{renderMessage(m.content)}</p><CopyButton text={m.content} /></div></article><JobActivity jobs={jobs.filter((_, n) => jobSlots[n] === i)} stale={stale} /></Fragment>)}
             {messages.length === 0 && <JobActivity jobs={jobs} stale={stale} />}
             {current && <Thinking key={conversationId} text={current.activity} startedAt={current.since} />}
             <div ref={endRef} />
