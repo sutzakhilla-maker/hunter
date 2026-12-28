@@ -157,8 +157,10 @@ def prepare(repo_url, name):
     except (OSError, ValueError) as exc:
         print("Could not save this approval for other Codespaces:", exc)
     if not any(is_anchor(m) for m in target.glob("programs/*/Cargo.toml")):
-        print("No Anchor program found. Hunter cannot audit this repo yet; treat it as research only.")
-        return
+        if (target / "foundry.toml").is_file():
+            print("Foundry project detected. Hunter can run deep local EVM exploit tests.")
+        else:
+            print("No Anchor or Foundry adapter detected. This target currently receives source-only review.")
     print("Next: docker build -t hunter-sandbox engine")
     print(f"Then: python3 engine/hunt.py {rel} \"Audit value-moving instructions and authority checks.\"")
 
