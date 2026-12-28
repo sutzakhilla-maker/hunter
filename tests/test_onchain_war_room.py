@@ -57,6 +57,15 @@ class WarRoomTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.room.consume_simulations(1, environment="mainnet")
 
+    def test_snapshot_is_json_serializable_and_records_finding_review(self):
+        self.room.add_finding(Finding("F-2", "State invariant", "Attacker reaches invalid transition"))
+        self.room.finding_decision("F-2", ReviewStatus.APPROVED, "Reproduced in isolated harness")
+        import json
+        snapshot = self.room.snapshot()
+        encoded = json.dumps(snapshot)
+        self.assertIn("independent_finding_reviewer", encoded)
+        self.assertEqual(snapshot["rooms"]["attack"]["findings"][0]["status"], "approved")
+
     def test_attack_fix_and_reviewer_flow(self):
         self.room.add_finding(Finding("F-1", "Access-control issue", "Unprivileged caller reaches admin path"))
         self.room.add_fix(FixCandidate("P-1", "F-1", "Add role check"))
