@@ -162,7 +162,7 @@ def main():
                     break
                 variant_status = "harness failure"
             variant_test, variant_output = test, out
-            variant_records.append((variant, variant_status, test, out))
+            variant_records.append((variant, variant_status, test, out, code))
             attack_dir = run / "attacks"
             attack_dir.mkdir(exist_ok=True)
             (attack_dir / f"hypothesis_{n}_variant_{variant}.rs").write_text(test)
@@ -184,7 +184,11 @@ def main():
                          f"Claim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
                          'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
             verdict = f"{check.get('verdict')}: {check.get('reason')}"
-        if status == "reproduced" and check.get("verdict") != "REJECTED":
+            if check.get("verdict") == "REJECTED":
+                status = "rejected by skeptic"
+            elif check.get("verdict") != "CONFIRMED":
+                status = "needs further verification"
+        if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             print("    reproduced, fixing...")
             status, fix_out = "reproduced, fix FAILED", ""
             for _ in range(3):
@@ -216,9 +220,9 @@ def main():
         progress(f"Issue {n}: {status}.")
         report += [f"\n## {n}. {title}", f"Severity (model estimate): {h.get('severity')}", f"Result: {status}",
                    f"Invariant: {h.get('invariant')}", f"Path: {h.get('path')}", f"Evidence: {h.get('evidence')}",
-                   f"Focused attack variants executed: {len(variant_records)}"]
-        for variant, variant_status, _, variant_output in variant_records:
-            report.append(f"- Variant {variant}: {variant_status}; raw execution: attacks/hypothesis_{n}_variant_{variant}.log")
+                   f"Focused attack variants executed: {len(variant_records)}", f"Test command: {run_test}"]
+        for variant, variant_status, _, variant_output, exit_code in variant_records:
+            report.append(f"- Variant {variant}: {variant_status}; exit_code={exit_code}; raw execution: attacks/hypothesis_{n}_variant_{variant}.log")
             if variant_status == "reproduced":
                 report.append("  Deciding output: " + " | ".join(variant_output.splitlines()[-8:])[:1600])
         if status == "not reproduced":
