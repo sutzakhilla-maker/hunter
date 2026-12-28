@@ -18,8 +18,16 @@ try:
 except ImportError:  # Executed as a script from engine/ by the Codespaces worker.
     from daytona_runner import MAX_ARCHIVE_BYTES, run_simulation
 
-SENSITIVE_PARTS = {".git", ".npmrc", ".netrc", ".pypirc"}
-SENSITIVE_SUFFIXES = {".pem", ".key", ".keystore", ".jks"}
+SENSITIVE_PARTS = {
+    ".git", ".npmrc", ".netrc", ".pypirc", ".ssh", ".aws", ".azure",
+    ".kube", ".docker", ".terraform", ".secrets", "secrets", "credentials",
+    "wallets", ".git-credentials", "id_rsa", "id_ed25519", "id_ecdsa",
+    "id_dsa", "wallet.json", "terraform.tfstate", "terraform.tfstate.backup",
+}
+SENSITIVE_SUFFIXES = {
+    ".pem", ".key", ".keystore", ".jks", ".p12", ".pfx", ".tfstate",
+    ".secret", ".credentials", ".log", ".dump", ".backup",
+}
 
 
 def _safe_member(path: Path) -> bool:
@@ -28,10 +36,11 @@ def _safe_member(path: Path) -> bool:
     if any(part in SENSITIVE_PARTS or part.startswith(".env")
            or part.startswith("credentials") or "keypair" in part for part in parts):
         return False
+    if name in SENSITIVE_PARTS or name in {"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "wallet.json"}:
+        return False
     if path.suffix.lower() in SENSITIVE_SUFFIXES:
         return False
     return True
-
 
 def replay_final_reproduction(work: str | Path, argv: list[str], *,
                               job_id: str, run_dir: str | Path,
