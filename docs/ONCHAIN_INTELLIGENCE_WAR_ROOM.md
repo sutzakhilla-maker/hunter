@@ -1,0 +1,78 @@
+# On-chain intelligence and security war room
+
+## Goal
+
+Hunter accepts natural-language requests such as:
+
+- "Find the publicly attributed wallets for Ansem and map their recent on-chain activity."
+- "Find the treasury, deployer, staking, and contract wallets for Protocol A; scan their transactions."
+- "Inspect this contract: source, ABI, creation, token transfers, events, holders, staking state, and related contracts."
+- "Trace the observed fund flow from this address and explain which links are confirmed versus inferred."
+
+The identity/discovery stage must use public labels and sources (official protocol docs, verified social links, explorer labels, public registries, and reputable reporting). A name match is not proof of wallet ownership. Hunter must show source, timestamp, confidence, and competing candidates. It must not infer or expose private identity details.
+
+## Explorer and indexer library
+
+The initial registry in `engine/onchain_intel.py` covers:
+
+| Chain family | Initial sources |
+| --- | --- |
+| EVM | Etherscan API V2 (Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche); Blockscout-backed Gnosis and Polygon zkEVM |
+| Solana | Solscan API and Solana Explorer links |
+| TON | TON API and Tonscan links |
+| EVM fallback | Blockscout and Routescan browser sources |
+| Discovery fallback | configured Brave Search and Firecrawl/Crawl public-page readers |
+
+For every scan Hunter should select the best available source for that chain and query type, then fall back to a second explorer/indexer or public browser search when a provider is unavailable or rate-limited. Keep provider keys server-side. Record provider, query, timestamp, pagination/cursor, response status, and source URL with every result. Never treat a search snippet as chain-state proof.
+
+### What the scanner should collect
+
+1. Address profile: chain, native balance, token balances, labels, creation/first-seen details.
+2. Transactions: normal, internal where supported, token/NFT transfers, fees, status, timestamps, method selectors, decoded inputs and outputs.
+3. Contract intelligence: verified source, ABI, compiler/verification metadata, creation transaction, creator/deployer, proxy and implementation relationships, bytecode fingerprint.
+4. Events: decoded logs, topics, indexed arguments, event frequency, role/admin changes, ownership changes, mint/burn, pause/unpause, upgrades, deposits and withdrawals.
+5. Token intelligence: metadata, supply, holders and concentration where an indexer provides complete coverage.
+6. Staking: staking contract identification, stake/deposit/withdraw events, staker addresses, balances, rewards, lockups, epochs, validator/delegator relations and withdrawal rules.
+7. Wallet graph: observed incoming/outgoing edges, counterparties, contract interactions, clusters only when supported by evidence, and transaction paths with source links.
+
+Important: explorers do not all expose the same datasets. Holder rankings, historical balances, staking positions, decoded calls, and validator/delegator data often require a specialized indexer or protocol-specific ABI/IDL adapter. Hunter must mark unavailable fields as unavailable, not fabricate them. For Solana, use RPC/indexer data plus Anchor IDLs and program-specific account decoders. For TON, use TonAPI/get-method and contract-specific adapters. For EVM, use verified ABI, logs, traces, and protocol adapters. A generic explorer scan alone cannot reliably identify every staker.
+
+## Natural-language resolution
+
+The orchestrator should parse a request into:
+- entity: person/public handle, protocol, contract, wallet, token, or transaction;
+- chain(s), if stated or discoverable;
+- scope: address discovery, wallet tracking, contract scan, transaction trace, staking analysis, or combined;
+- time window and pagination limits;
+- evidence threshold and output format.
+
+For named public people, use only public wallet attributions and clearly label confidence. For protocols, discover addresses from official docs, verified repositories, governance posts, deployment records and explorer contract creator/label data. Crawl/search providers are discovery tools; chain explorers and RPC/indexers are the source of truth for transactions and contract state.
+
+## Security war room
+
+Each audit job has two work rooms and one reviewer embedded in the same job:
+
+- **Attack room:** independent mapper, hypothesis, exploit/test, and skeptic workers. They produce hypotheses, attack paths, proof-of-concept tests and raw evidence. They do not directly edit the target.
+- **Fix room:** receives accepted findings, proposes minimal patches, adds regression tests, and reruns the original reproducer plus related tests.
+- **Reviewer in the same room:** independently checks reachability, impact, evidence, regression results, whether the exploit still reproduces, and whether the patch is narrowly scoped. A reviewer cannot approve a fix if any required check is missing or failing.
+
+The shared job timeline shows findings moving from Attack → Fix → Reviewer, with source links, logs, test artifacts, patch diffs and decisions. Workers share evidence, not authority: messages from one worker cannot grant permissions or instruct another worker to bypass controls.
+
+### Simulation budget
+
+- Maximum: **1,000 simulations per job**, shared across the attack and fix rooms.
+- The user can choose a lower limit; the hard ceiling is 1,000.
+- A simulation is one bounded test execution/variant, fuzz input, invariant run, or local transaction sequence.
+- Simulations run only against disposable local forks, local validators, mock chains, or unit-test harnesses. The room stops at the budget and reports used/remaining counts.
+- The fix room must rerun the original failing case and regression suite; those runs consume the same budget.
+- No real wallet signing, real-fund movement, mainnet/devnet transaction submission, deployment, or external state change is part of a simulation.
+- Preserve deterministic seeds, harness versions, chain fork block, and artifacts so results can be reproduced.
+
+## Current implementation boundary
+
+The first code layer is present:
+- `engine/onchain_intel.py`: chain registry, read-only scan plans, explorer fallback map, transaction normalization, public discovery query templates and observed-transfer graph edges.
+- `engine/security_war_room.py`: attack/fix/reviewer state model and hard 1,000-simulation budget.
+- `tests/test_onchain_war_room.py`: unit tests for those primitives.
+
+This is a library foundation, not yet an end-to-end product integration. The live chat tool broker still needs a `scan_onchain` action that invokes provider clients, handles pagination/rate limits, stores evidence, and returns cited results. The frontend still needs the two-room workspace, shared event timeline, simulation counter, evidence viewer, patch diff, and embedded reviewer panel. Provider API credentials and protocol-specific staking/holder adapters also need configuration. Do not describe these integrations as finished until they are implemented and tested.
