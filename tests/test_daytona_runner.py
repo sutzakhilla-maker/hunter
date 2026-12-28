@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from engine.daytona_runner import validate_argv, validate_source_archive
-from engine.daytona_verify import _safe_member, learning_note, replay_final_reproduction
+from engine.daytona_verify import _safe_member, classify_replay_execution, learning_note, replay_final_reproduction
 
 
 class DaytonaRunnerValidationTests(unittest.TestCase):
@@ -43,6 +43,17 @@ class DaytonaRunnerValidationTests(unittest.TestCase):
             self.assertEqual(result["status"], "not_configured")
             saved = json.loads((run / "daytona-evidence.json").read_text())
             self.assertEqual(saved["provider"], "daytona")
+
+    def test_daytona_replay_setup_failures_are_inconclusive(self):
+        self.assertEqual(
+            classify_replay_execution({"exit_code": 127, "stderr": "forge: command not found"}),
+            "inconclusive",
+        )
+        self.assertEqual(
+            classify_replay_execution({"exit_code": 1, "stdout": "HUNTER_INVARIANT_BROKEN"}),
+            "executed",
+        )
+        self.assertEqual(classify_replay_execution({"exit_code": None}), "inconclusive")
 
     def test_daytona_snapshot_filters_common_credentials(self):
         for path in (".env.local", ".ssh/id_ed25519", ".aws/credentials",
