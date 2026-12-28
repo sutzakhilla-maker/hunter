@@ -2,18 +2,24 @@
 
 import { useState } from "react";
 
+// DeepL target-language codes. English and Portuguese use explicit variants.
 const LANGUAGES = [
-  ["en", "English"], ["sw", "Swahili"], ["fr", "French"], ["es", "Spanish"],
-  ["de", "German"], ["pt", "Portuguese"], ["ar", "Arabic"], ["zh", "Chinese"],
-  ["ja", "Japanese"], ["ko", "Korean"], ["hi", "Hindi"], ["it", "Italian"],
-  ["ru", "Russian"], ["nl", "Dutch"], ["tr", "Turkish"], ["uk", "Ukrainian"]
+  ["EN-US", "English (US)"], ["EN-GB", "English (UK)"], ["FR", "French"],
+  ["ES", "Spanish"], ["DE", "German"], ["PT-BR", "Portuguese (Brazil)"],
+  ["PT-PT", "Portuguese (Portugal)"], ["AR", "Arabic"], ["ZH", "Chinese"],
+  ["JA", "Japanese"], ["KO", "Korean"], ["IT", "Italian"], ["RU", "Russian"],
+  ["NL", "Dutch"], ["TR", "Turkish"], ["UK", "Ukrainian"], ["BG", "Bulgarian"],
+  ["CS", "Czech"], ["DA", "Danish"], ["EL", "Greek"], ["ET", "Estonian"],
+  ["FI", "Finnish"], ["HU", "Hungarian"], ["ID", "Indonesian"], ["LT", "Lithuanian"],
+  ["LV", "Latvian"], ["NB", "Norwegian"], ["PL", "Polish"], ["RO", "Romanian"],
+  ["SK", "Slovak"], ["SL", "Slovenian"], ["SV", "Swedish"]
 ];
 
 export function TranslationAction({ text, onTranslated }: {
   text: string;
   onTranslated: (value: string) => void;
 }) {
-  const [target, setTarget] = useState("en");
+  const [target, setTarget] = useState("EN-US");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
