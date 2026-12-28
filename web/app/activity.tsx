@@ -101,6 +101,21 @@ export function TypingDots() {
   return <span className="typingAsset" aria-hidden="true"><i/><i/><i/></span>;
 }
 
+export function CopyButton({ text, label = "Copy message" }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return <button type="button" className="copyMessage" aria-label={copied ? "Copied" : label} title={copied ? "Copied" : "Copy"}
+    onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {copied ? <path d="M5 13l4 4L19 7" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1" /></>}
+    </svg>
+  </button>;
+}
+
 function headline(job: Job) {
   if (job.status === "done") return "Audit complete.";
   if (job.status === "failed") return "Audit failed.";
@@ -129,6 +144,7 @@ function Progress({ title, steps, since, live, simple }: { title: string; steps:
       {live && since ? <span className="progressTime">{time}</span> : null}
       <span className="chevron" aria-hidden="true">›</span>
     </summary>
+    {steps.length > 0 && <CopyButton label="Copy steps" text={steps.join("\n")} />}
     <ol>{steps.map((step, i) => <li key={i}>{simple ? <details><summary>{plain(step)}</summary>{step}</details> : step}</li>)}</ol>
   </details>;
 }
@@ -190,6 +206,7 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
           <p className={"activityNow " + job.status}>{headline(job)}</p>
           {job.reason && <p className="activityNote">{job.reason}</p>}
           {job.report && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{job.report}</p>}
+          <CopyButton label="Copy report" text={["targets/" + job.target, headline(job), job.reason, job.report].filter(Boolean).join("\n\n")} />
         </div>}
         {stale && !finished && <p className="activityNote">Can't reach job status right now. Retrying.</p>}
       </div>

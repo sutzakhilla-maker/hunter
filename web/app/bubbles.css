@@ -75,5 +75,5 @@
 .pauseRound:disabled{opacity:.5;cursor:wait}
 
 /* Copy button under each message. */
-.messages article .bubble .copyMessage{display:flex;align-items:center;justify-content:center;width:32px;height:28px;min-width:0;min-height:0;margin:4px -6px -4px auto;padding:0;background:transparent;border:0;border-radius:8px;box-shadow:none;color:var(--muted)}
-.messages article .bubble .copyMessage:hover,.messages article .bubble .copyMessage:focus-visible{background:#ffffff14;color:#fff}
+.messages article .copyMessage{display:flex;align-items:center;justify-content:center;width:32px;height:28px;min-width:0;min-height:0;margin:4px -6px -4px auto;padding:0;background:transparent;border:0;border-radius:8px;box-shadow:none;color:var(--muted)}
+.messages article .copyMessage:hover,.messages article .copyMessage:focus-visible{background:#ffffff14;color:#fff}
