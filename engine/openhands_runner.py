@@ -24,7 +24,7 @@ from openhands.tools.preset.default import get_default_agent
 from openhands.workspace import DockerWorkspace
 
 from narrate import describe
-from llm_config import RETRY, openhands_llm_config
+from llm_config import RETRY, openhands_candidates
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = os.getenv("OPENHANDS_SERVER_IMAGE", "ghcr.io/openhands/agent-server:latest-python")
@@ -89,7 +89,20 @@ def _file_map(root: Path):
 
 
 def run_openhands(target: Path, instruction: str, progress=None, job_id: str | None = None) -> str:
-    llm_config = openhands_llm_config()
+    """Run the task, starting again on the next model if one fails."""
+    candidates = openhands_candidates()
+    for number, llm_config in enumerate(candidates, 1):
+        last = number == len(candidates)
+        # Do not wait long on a busy model while another is still available.
+        retry = RETRY if last else {"num_retries": 3, "retry_min_wait": 8, "retry_max_wait": 30}
+        result = _run_once(target, instruction, progress, job_id, llm_config, retry)
+        if last or not result.startswith("OPENHANDS_ERROR: Model request failed"):
+            return result
+        message = f"{llm_config['model']} failed. Switching to {candidates[number]['model']}."
+        (progress or print)(message)
+
+
+def _run_once(target, instruction, progress, job_id, llm_config, retry) -> str:
     api_key = llm_config["api_key"]
     if not api_key:
         raise RuntimeError("Configure NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY for OpenHands.")
@@ -120,7 +133,7 @@ def run_openhands(target: Path, instruction: str, progress=None, job_id: str | N
             model=llm_config["model"],
             base_url=llm_config["base_url"],
             api_key=SecretStr(api_key),
-            **RETRY,
+            **retry,
         )
         agent = get_default_agent(llm=llm, cli_mode=True)
         with DockerWorkspace(

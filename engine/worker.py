@@ -6,6 +6,7 @@ from pathlib import Path
 from guard import authorised
 from repair import open_pr
 import lessons
+import approvals
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = os.environ["SUPABASE_URL"].rstrip("/")
@@ -109,6 +110,22 @@ def stream(args, on_step, timeout, stopped=None, pause_process=True):
             kill()
     return p.returncode, "".join(tail), timed_out.is_set()
 
+def restore(name):
+    """Clone a target the owner already confirmed, for example in a new Codespace."""
+    try:
+        url = approvals.lookup(name)
+    except (OSError, ValueError) as exc:
+        print("Could not read saved approvals:", exc)
+        return
+    if not url:
+        return
+    print("Restoring previously approved target", name)
+    p = subprocess.run([sys.executable, "engine/research.py", "prepare", url, "--name", name],
+                       cwd=ROOT, input=name + "\n", capture_output=True, text=True, timeout=600,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    if p.returncode:
+        print("Restore failed:", (p.stdout + p.stderr)[-1000:])
+
 def run_job(job, on_progress=None):
     name, instruction = job.get("target_name", ""), job.get("instruction", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) or not instruction or len(instruction) > 500:
@@ -132,6 +149,8 @@ def run_job(job, on_progress=None):
         return train(job, instruction.split(":", 1)[-1].strip(), on_progress)
     is_self = name == "hunter-self"
     target = ROOT if is_self else ROOT / "targets" / name
+    if not is_self and not authorised(ROOT, target):
+        restore(name)
     if not is_self and not authorised(ROOT, target):
         return "rejected", f"targets/{name} is not authorised. Prepare it with the permission confirmation first."
     steps = []

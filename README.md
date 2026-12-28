@@ -63,6 +63,10 @@ A search result is not permission to test it.
 python3 engine/research.py prepare https://github.com/OWNER/REPO --name demo
 ```
 
+## Saved approvals and backup models
+
+Confirmed targets are also saved in `hunter_approved_targets`, so a new Codespace clones them again when a job needs them. Delete a row to withdraw it (and remove it from `scope.json`). If a model is busy, slow or retired, Hunter moves to the next one: NVIDIA (`NVIDIA_MODEL`, then `NVIDIA_BACKUP_MODEL`), Inferaft, DeepSeek.
+
 ## Audit
 
 ```bash

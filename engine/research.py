@@ -15,6 +15,7 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
+import approvals
 from guard import find_symlinks, is_anchor
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -151,6 +152,10 @@ def prepare(repo_url, name):
                                      "confirmed": date.today().isoformat()})
     scope_path.write_text(json.dumps(scope, indent=2) + "\n")
     print(f"Cloned to {rel} and added to scope.json.")
+    try:
+        approvals.remember(name, repo_url)
+    except (OSError, ValueError) as exc:
+        print("Could not save this approval for other Codespaces:", exc)
     if not any(is_anchor(m) for m in target.glob("programs/*/Cargo.toml")):
         print("No Anchor program found. Hunter cannot audit this repo yet; treat it as research only.")
         return

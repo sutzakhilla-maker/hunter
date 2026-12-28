@@ -4,7 +4,7 @@ from pathlib import Path
 from progress import report as progress
 from guard import authorised, find_symlinks
 import lessons
-from llm_config import chat_config, parse_json
+from llm_config import chat_config, complete, parse_json
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "__pycache__"}
@@ -27,16 +27,9 @@ def source_files(root):
                 yield path
 
 def ask_deepseek(api_key, model, system, user):
-    body = {"model":model,"response_format":{"type":"json_object"},"temperature":0.1,"max_tokens":3500 if chat_config()["provider"]!="nvidia" else 16384,
+    body = {"response_format":{"type":"json_object"},"temperature":0.1,"max_tokens":16384 if chat_config()["provider"]=="nvidia" else 3500,
             "messages":[{"role":"system","content":system},{"role":"user","content":user}]}
-    base_url=chat_config()["base_url"]
-    req = urllib.request.Request(base_url+"/chat/completions",json.dumps(body).encode(),
-        {"Authorization":"Bearer "+api_key,"Content-Type":"application/json"})
-    try:
-        with urllib.request.urlopen(req,timeout=600) as response:
-            payload=json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"DeepSeek HTTP {exc.code}: {exc.read().decode('utf-8','replace')[:800]}") from exc
+    payload,_=complete(body,300)
     choices=payload.get("choices") or []
     if not choices: raise RuntimeError("DeepSeek returned no completion.")
     try: return parse_json(choices[0].get("message",{}).get("content",""))

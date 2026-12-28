@@ -12,7 +12,7 @@ from pathlib import Path
 # Hunter may change anything except this security core. A person still reviews every change.
 PROTECTED = re.compile(r"""(
     \.github/.* | \.devcontainer/.* | supabase/.* | compose\.yaml
-  | engine/(guard|worker|repair|sandbox|openhands_runner|llm_config|research)\.py
+  | engine/(guard|worker|repair|sandbox|openhands_runner|llm_config|research|approvals)\.py
   | hunter/(SAFETY|SKEPTIC)\.md
   | tests/(test_worker_approval|test_repair)\.py
   | web/(lib/auth\.ts|middleware\.ts|next\.config\.\w+|scripts/.*)

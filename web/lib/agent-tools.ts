@@ -235,6 +235,64 @@ async function execute(name: string, raw: string, emit: Emit) {
   throw new Error("Tool is not registered: " + name);
 }
 
+type Candidate = { apiKey: string; baseUrl: string; model: string; extra: object };
+
+/** Same order as engine/llm_config.py: NVIDIA, then Inferaft, then DeepSeek. */
+function chatCandidates(): Candidate[] {
+  const env = process.env;
+  const found: Candidate[] = [];
+  const add = (apiKey: string, baseUrl: string, model: string, extra: object = {}) =>
+    found.push({ apiKey, baseUrl: baseUrl.replace(/\/$/, ""), model, extra });
+  if (env.NVIDIA_API_KEY) {
+    const kimi = "moonshotai/kimi-k3.1-pro", glm = "z-ai/glm-5.3-flash";
+    const first = env.NVIDIA_MODEL || kimi;
+    const backup = env.NVIDIA_BACKUP_MODEL || (first === glm ? kimi : glm);
+    // Chat replies have a time limit, so keep reasoning light here.
+    for (const model of new Set([first, backup])) {
+      add(env.NVIDIA_API_KEY, env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1", model, { reasoning_effort: "low" });
+    }
+  }
+  if (env.INFERAFT_API_KEY) {
+    add(env.INFERAFT_API_KEY, env.HUNTER_LLM_BASE_URL || "https://inferaft.com/v1", env.HUNTER_CHAT_MODEL || "deepseek-v4.1-flash");
+  }
+  if (env.DEEPSEEK_API_KEY) {
+    const own = !env.INFERAFT_API_KEY;
+    add(env.DEEPSEEK_API_KEY, (own && env.HUNTER_LLM_BASE_URL) || "https://api.deepseek.com", (own && env.HUNTER_CHAT_MODEL) || "deepseek-v4-pro");
+  }
+  return found;
+}
+
+/** Calls the current model and moves to the next one if it fails or is too slow. */
+function modelCaller(emit: Emit, signal?: AbortSignal) {
+  const candidates = chatCandidates();
+  if (!candidates.length) throw new Error("Configure NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY.");
+  let current = 0;
+  return async (body: object): Promise<any> => {
+    let failure = "LLM request failed.";
+    for (let step = 0; step < candidates.length; step++) {
+      const index = (current + step) % candidates.length;
+      const { apiKey, baseUrl, model, extra } = candidates[index];
+      const limit = AbortSignal.timeout(step === candidates.length - 1 ? 90000 : 60000);
+      try {
+        const response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ model, ...extra, ...body }),
+          signal: signal ? AbortSignal.any([signal, limit]) : limit
+        });
+        const data = await response.json();
+        if (response.ok && data.choices?.[0]?.message) { current = index; return data; }
+        failure = data.error?.message || `${model} returned HTTP ${response.status}.`;
+      } catch (error) {
+        signal?.throwIfAborted();
+        failure = error instanceof Error ? error.message : failure;
+      }
+      if (step < candidates.length - 1) emit(`${model} did not answer. Trying another model...`);
+    }
+    throw new Error(failure);
+  };
+}
+
 /**
  * Model-directed tool loop. The model discovers the allowlisted registry,
  * chooses tools, observes their outputs, and decides whether another call is
@@ -247,41 +305,20 @@ export async function runAgentToolLoop(
   maxRounds = 4,
   signal?: AbortSignal
 ): Promise<string> {
-  const within = (ms: number) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
-  const nvidia = process.env.NVIDIA_API_KEY;
-  const apiKey = nvidia || process.env.INFERAFT_API_KEY || process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new Error("Configure NVIDIA_API_KEY, INFERAFT_API_KEY or DEEPSEEK_API_KEY.");
-  // NVIDIA reads only NVIDIA_* settings, so another provider's overrides cannot misroute it.
-  const baseUrl = (nvidia
-    ? process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1"
-    : process.env.HUNTER_LLM_BASE_URL || (process.env.INFERAFT_API_KEY ? "https://inferaft.com/v1" : "https://api.deepseek.com")).replace(/\/$/, "");
-  const model = nvidia
-    ? process.env.NVIDIA_MODEL || "moonshotai/kimi-k3.1-pro"
-    : process.env.HUNTER_CHAT_MODEL || (process.env.INFERAFT_API_KEY ? "deepseek-v4.1-flash" : "deepseek-v4-pro");
-  // Chat replies have a short time limit, so keep Kimi's reasoning light here.
-  const effort = nvidia ? { reasoning_effort: "low" } : {};
+  const complete = modelCaller(emit, signal);
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
   let calls = 0;
 
   for (let round = 0; round < maxRounds; round++) {
     emit(round === 0 ? "Hunter is deciding which available tools are needed..." : "Hunter is evaluating tool results and deciding the next action...");
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        ...effort,
-        messages: history,
-        tools: definitions,
-        tool_choice: "auto",
-        parallel_tool_calls: false,
-        temperature: 0.2,
-        max_tokens: 6000
-      }),
-      signal: within(90000)
+    const data = await complete({
+      messages: history,
+      tools: definitions,
+      tool_choice: "auto",
+      parallel_tool_calls: false,
+      temperature: 0.2,
+      max_tokens: 6000
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || "LLM tool-selection request failed.");
     const message = data.choices?.[0]?.message;
     if (!message) throw new Error("The model returned no assistant message.");
 
@@ -309,14 +346,7 @@ export async function runAgentToolLoop(
   }
 
   history.push({ role: "user", content: "Tool-call budget is exhausted. Give the best supported answer now, clearly separating verified evidence from unknowns." });
-  const final = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model, ...effort, messages: history, temperature: 0.2, max_tokens: 6000 }),
-    signal: within(90000)
-  });
-  const data = await final.json();
-  if (!final.ok) throw new Error(data.error?.message || "LLM final response failed.");
+  const data = await complete({ messages: history, temperature: 0.2, max_tokens: 6000 });
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== "string") throw new Error("Hunter returned an empty final response.");
   return content;
