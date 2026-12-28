@@ -156,6 +156,33 @@ def persist_run_evidence(job, report_path, report_text):
         "blob_pathname": None,
         "payload": payload,
     })
+    review_lines = []
+    for line in report_text.splitlines():
+        lowered = line.lower()
+        if not (lowered.startswith("skeptic:") or lowered.startswith("independent challenge:")
+                or lowered.startswith("independent review:")):
+            continue
+        if "confirmed" in lowered:
+            verdict = "confirmed"
+        elif "rejected" in lowered:
+            verdict = "rejected"
+        elif "needs work" in lowered or "needs more evidence" in lowered:
+            verdict = "needs_more_evidence"
+        else:
+            continue
+        review_lines.append((verdict, line[:4000]))
+    for verdict, notes in review_lines:
+        api("hunter_independent_reviews", "POST", body={
+            "job_id": ident, "reviewer": "engine_independent_reviewer",
+            "verdict": verdict, "notes": notes,
+            "evidence": {"report_path": str(report_file.relative_to(ROOT))},
+        })
+        api("hunter_job_evidence", "POST", body={
+            "job_id": ident, "evidence_type": "independent_review",
+            "status": verdict, "title": "Independent finding review",
+            "artifact_path": str(report_file.relative_to(ROOT)),
+            "payload": {"verdict": verdict, "notes": notes},
+        })
     replay_file = report_file.parent / "daytona-evidence.json"
     if replay_file.is_file() and not replay_file.is_symlink():
         replay = json.loads(replay_file.read_text())
