@@ -217,7 +217,11 @@ def main():
             progress("Found something worth checking. Getting a second review...")
             check = second_opinion(call, docs("SKEPTIC.md", "SAFETY.md"),
                          f"Claim: {json.dumps(h)}\nSource:\n{source}\nTest:\n{test}\nOutput:\n{out[-6000:]}\n"
-                         'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
+                         "Check that the test uses the actual target implementation, retains unrelated protections, "
+                         "does not impersonate privileged actors, and demonstrates a concrete attacker-reachable path. "
+                         "If a control was changed or omitted, require evidence of how the attacker can cause that change. "
+                         "Verify the control scenario and measured state/value impact; reject manufactured success from weakened target logic. "
+                         + 'Return {"verdict":"CONFIRMED|REJECTED|NEEDS WORK","reason":""}')
             verdict = f"{check.get('verdict')}: {check.get('reason')}"
             if check.get("verdict") == "REJECTED":
                 status = "rejected by skeptic"
