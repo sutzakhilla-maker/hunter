@@ -77,20 +77,21 @@ The first code layer is present:
 
 This is a library foundation, not yet an end-to-end product integration. The live chat tool broker still needs a `scan_onchain` action that invokes provider clients, handles pagination/rate limits, stores evidence, and returns cited results. The frontend still needs the two-room workspace, shared event timeline, simulation counter, evidence viewer, patch diff, and embedded reviewer panel. Provider API credentials and protocol-specific staking/holder adapters also need configuration. Do not describe these integrations as finished until they are implemented and tested.
 
-## Daytona simulation handoff
+## Daytona simulation procedure (Hunter-controlled)
 
-The war-room simulation stage can use a disposable Daytona sandbox without moving Hunter's orchestration or AI reasoning out of Codespaces:
+Daytona is a separate execution adapter invoked by the trusted Codespaces Hunter worker. It is not an OpenHands tool and is not an AI agent. OpenHands must never emit a Daytona handoff marker, launch Daytona, or receive Daytona's output as a conversational tool result.
 
-1. Codespaces continues public-web research, explorer/API calls, session control and OpenHands orchestration.
-2. OpenHands requests an isolated run with a single `HUNTER_DAYTONA_RUN: ["pytest","-q"]` JSON argv marker when a local test needs the separate sandbox.
-3. The trusted Codespaces runner packages the current OpenHands workspace, validates the archive, and creates a fresh Daytona sandbox with `network_policy.block_all=true`.
-4. The prepared source is uploaded; the requested local command runs with a server-side execution timeout. The Daytona API key is never included in the archive, sandbox environment, or OpenHands container.
-5. Exit code, stdout, stderr and a capped artifact archive are returned to OpenHands as untrusted evidence. The sandbox is deleted after the run.
+A report must pass this evidence lifecycle:
 
-Configure `DAYTONA_API_KEY` as a **Codespaces secret**. It is optional: without it, Hunter continues using its existing OpenHands Docker workspace. `HUNTER_DAYTONA_IMAGE` is optional and can name a prebuilt Daytona image containing compilers/test dependencies needed for offline runs. Since the sandbox has no outbound network, dependencies must already exist in that image or in the transferred source snapshot; Hunter must not try to download them during a simulation.
+1. **Hypothesis, not finding:** Hunter records the suspected bug, affected code path, preconditions, expected secure behavior, and expected vulnerable behavior. Until reproduced, label it `hypothesis`.
+2. **Reproducer plan:** Hunter prepares a bounded local test command and identifies the exact test(s) that assert the vulnerable behavior. The plan records the target revision/digest, test path, expected assertion, environment, timeout, and simulation-budget cost. Commands are validated by the trusted worker, not accepted as arbitrary model shell instructions.
+3. **Snapshot and dispatch:** the Codespaces worker creates a sanitized source archive, validates it, and sends only that archive plus the validated argv to a fresh Daytona sandbox. No API keys, wallets, host credentials, or live-network access enter the sandbox.
+4. **Execution and collection:** the worker waits for completion and collects the sandbox ID, command, start/end timestamps, exit code, stdout, stderr, timeout/reason, and available artifacts. It validates artifact size/type and records the evidence against the same Hunter job. A launch acknowledgement is not a test result.
+5. **Independent evaluation:** Hunter evaluates the actual assertion and output against the declared expected behavior. A zero exit code alone does not prove a vulnerability; a failing test alone does not prove exploitability. Missing output, timeout, setup failure, or ambiguous assertions are `inconclusive`, never `reproduced`.
+6. **Fix verification:** after a proposed patch is applied to a disposable copy, Hunter reruns the original reproducer and relevant regression tests. A fix is `verified` only when the original reproducer no longer demonstrates the issue, required regressions pass, and the diff is reviewed for scope. Otherwise it remains `unverified` or `failed`.
+7. **User-facing result:** every claim includes the tested revision, exact command, exit code, concise stdout/stderr evidence, artifact reference, and an explicit status: `reproduced`, `not_reproduced`, `inconclusive`, or `fix_verified`. Never convert an assumption or OpenHands statement into a confirmed bug.
 
-The bridge accepts at most three Daytona requests per OpenHands task, limits each execution to 30 minutes, validates source archives, and never persists a sandbox. Returned artifacts are kept in the Codespaces `runs/` directory for the existing job/report pipeline to collect. This is an execution bridge, not a second agent, AI provider, database, or always-on worker.
-
+The current Daytona runner provides the isolated execution primitive and returns raw execution evidence. The end-to-end job orchestration, durable evidence record, trusted test-plan validation, independent result evaluator, and user-facing evidence panel still require implementation and tests. Do not describe this lifecycle as operational until those pieces are wired into `engine/worker.py` and verified.
 ## Daytona simulation handoff
 
 The war-room simulation stage can use a disposable Daytona sandbox without moving Hunter's orchestration or AI reasoning out of Codespaces:
