@@ -65,7 +65,7 @@ class _Translator:
         raise ValueError("unsupported expression: " + type(node).__name__)
 
     def parse(self, text):
-        if not isinstance(text, str) or len(text) > 400:
+        if not isinstance(text, str) or len(text) > MAX_EXPRESSION_CHARS:
             raise ValueError("expression missing or too long")
         return self.visit(ast.parse(text, mode="eval").body)
 
@@ -84,8 +84,8 @@ def check(spec):
         return {"status": "unknown", "detail": "z3 is not installed"}
     try:
         declared, define = spec["vars"], spec.get("define") or {}
-        if not 0 < len(declared) <= 8 or len(define) > 8 or len(spec.get("assume") or []) > 8:
-            raise ValueError("too many or no variables")
+        if not 0 < len(declared) <= MAX_VARIABLES or len(define) > MAX_DEFINITIONS or len(spec.get("assume") or []) > MAX_ASSUMPTIONS:
+            raise ValueError("solver input exceeds configured safety ceiling")
         names, bounds, inputs = {}, [], {}
         for name, kind in declared.items():
             if not NAME.fullmatch(name) or kind not in TYPES:
