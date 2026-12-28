@@ -79,7 +79,7 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
     try:
         from daytona import Daytona
     except ImportError as exc:
-        raise RuntimeError("Daytona SDK is missing; install engine/requirements-openhands.txt.") from exc
+        raise RuntimeError("Daytona SDK is missing; install engine/requirements-hunt.txt.") from exc
 
     from datetime import datetime, timezone
     artifact_path = ROOT / "runs" / f"daytona-{job_id}-{int(time.time())}.tar.gz"
