@@ -179,7 +179,7 @@ async function execute(name: string, raw: string, emit: Emit) {
         typeof instruction !== "string" || instruction.trim().length < 5 || instruction.length > 500) {
       throw new Error("Provide a prepared target name and a clear audit instruction (5–500 characters).");
     }
-    if (/^\s*OpenHands\s*:/i.test(instruction)) {
+    if (/\bOpenHands\s*:/i.test(instruction)) {
       throw new Error("start_audit always uses Hunter's native security engines. Use start_openhands_task for explicit OpenHands coding work.");
     }
     const access = await memoryDb("hunter_codespace_access", "GET", "?id=eq.1&select=mode");
