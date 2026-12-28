@@ -79,6 +79,11 @@ class WarRoom:
                               "environment": environment, "total": self.simulations_used})
         return self.simulations_remaining
 
+    def operator_followup(self, content: str) -> None:
+        self.timeline.append({
+            "event": "operator_followup", "content": content[:4000],
+        })
+
     def add_finding(self, finding: Finding) -> None:
         if finding.finding_id in self.findings:
             raise ValueError("Finding ID already exists")
