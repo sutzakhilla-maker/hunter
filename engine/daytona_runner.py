@@ -48,7 +48,9 @@ def validate_source_archive(path: Path) -> None:
             if any(part.startswith(".env") or part in sensitive_parts
                    or part.endswith((".pem", ".key", ".keystore", ".jks", ".p12", ".pfx",
                                      ".tfstate", ".secret", ".credentials", ".log", ".dump", ".backup"))
-                   or part.startswith("credentials") or "keypair" in part for part in lowered):
+                   or part.startswith("credentials") or "keypair" in part
+                   or "private_key" in part or "mnemonic" in part
+                   or ("wallet" in part and part.endswith(".json")) for part in lowered):
                 raise ValueError("Sensitive file path rejected from Daytona source archive.")
             if member.size > 10 * 1024 * 1024:
                 raise ValueError("A file in the Daytona source archive exceeds 10 MB.")
