@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from engine.daytona_runner import validate_argv, validate_source_archive
-from engine.daytona_verify import replay_final_reproduction
+from engine.daytona_verify import learning_note, replay_final_reproduction
 
 
 class DaytonaRunnerValidationTests(unittest.TestCase):
@@ -43,6 +43,17 @@ class DaytonaRunnerValidationTests(unittest.TestCase):
             self.assertEqual(result["status"], "not_configured")
             saved = json.loads((run / "daytona-evidence.json").read_text())
             self.assertEqual(saved["provider"], "daytona")
+
+    def test_learning_note_is_compact_and_secret_safe(self):
+        note = learning_note({
+            "status": "executed", "exit_code": 1, "sandbox_id": "sandbox-1",
+            "target_digest": "abc123", "stdout": "must not be copied into Neon",
+            "api_key": "never-copy-this",
+        })
+        self.assertIn("status=executed", note)
+        self.assertIn("target_digest=abc123", note)
+        self.assertNotIn("must not be copied", note)
+        self.assertNotIn("never-copy-this", note)
 
     def test_accepts_local_test_argv(self):
         self.assertEqual(validate_argv(["pytest", "-q"]), ["pytest", "-q"])
