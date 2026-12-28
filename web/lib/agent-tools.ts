@@ -17,6 +17,10 @@ const definitions = [
   },
   {
     type: "function",
+    function: { name: "send_job_message", description: "Queue a follow-up instruction for the same paused native Hunter audit. Use only while the job is paused; the running engine consumes it at its next checkpoint after resume. Use send_openhands_message for OpenHands sessions.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, message: { type: "string", minLength: 1, maxLength: 4000 } }, required: ["job_id", "message"], additionalProperties: false } }
+  },
+  {
+    type: "function",
     function: { name: "openhands_terminal", description: "Run a command in the live OpenHands Docker workspace terminal. Pause the OpenHands agent first; commands are limited to the authorised disposable workspace.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" }, command: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["job_id", "command"], additionalProperties: false } }
   },
 
@@ -120,6 +124,24 @@ async function execute(name: string, raw: string, emit: Emit) {
     const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=job_id,conversation_id,status,events,updated_at");
     if (!rows.length) throw new Error("No live OpenHands session exists for this job.");
     return rows[0];
+  }
+  if (name === "send_job_message") {
+    const id = args.job_id, message = args.message;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) ||
+        typeof message !== "string" || !message.trim() || message.length > 4000) {
+      throw new Error("Invalid native Hunter job follow-up.");
+    }
+    const jobs = await memoryDb("hunter_jobs", "GET", "?id=eq." + encodeURIComponent(id) + "&select=id,status,target_name");
+    if (!jobs.length) throw new Error("Hunter job not found.");
+    if (jobs[0].status !== "paused") throw new Error("Pause the Hunter job before sending a follow-up instruction.");
+    const sessions = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + encodeURIComponent(id) + "&select=job_id");
+    if (sessions.length) throw new Error("This job has an OpenHands session. Use send_openhands_message instead.");
+    const rows = await memoryDb("hunter_job_messages", "POST", "", {
+      job_id: id, content: message.trim(), status: "queued"
+    });
+    if (!rows.length) throw new Error("The follow-up was not saved. Check that the hunter_job_messages migration is applied.");
+    return { job_id: id, queued: true, message_id: rows[0].id,
+             note: "The same native Hunter process will consume this instruction at its next checkpoint after resume." };
   }
   if (name === "send_openhands_message") {
     const id = args.job_id, message = args.message;
@@ -417,7 +439,7 @@ export async function runAgentToolLoop(
       }
       const name = String(call.function?.name || "");
       const rawArgs = String(call.function?.arguments || "{}");
-      const consequential = new Set(["start_audit", "send_openhands_message", "openhands_terminal", "control_job"]);
+      const consequential = new Set(["start_audit", "send_openhands_message", "send_job_message", "openhands_terminal", "control_job"]);
       let result: unknown;
       if (consequential.has(name)) {
         emit("Checking that the proposed action matches your instruction and scope...");
