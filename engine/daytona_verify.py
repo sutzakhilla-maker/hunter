@@ -48,6 +48,8 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
                                          dir=run_dir, delete=False) as handle:
             archive_path = Path(handle.name)
         root = Path(work).resolve()
+        total_bytes = 0
+        file_count = 0
         with tarfile.open(archive_path, "w:gz") as archive:
             for path in sorted(root.rglob("*")):
                 rel = path.relative_to(root)
@@ -55,7 +57,14 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
                     continue
                 if path.is_dir():
                     archive.add(path, arcname=rel.as_posix(), recursive=False)
-                elif path.is_file() and path.stat().st_size <= 10 * 1024 * 1024:
+                elif path.is_file():
+                    size = path.stat().st_size
+                    if size > 10 * 1024 * 1024:
+                        raise ValueError(f"Replay snapshot contains a file over 10 MB: {rel}")
+                    total_bytes += size
+                    file_count += 1
+                    if total_bytes > 250 * 1024 * 1024 or file_count > 100000:
+                        raise ValueError("Replay snapshot exceeds Daytona's expanded size or file-count limit.")
                     archive.add(path, arcname=rel.as_posix(), recursive=False)
         if archive_path.stat().st_size > MAX_ARCHIVE_BYTES:
             raise ValueError("Prepared replay snapshot exceeds Daytona's 50 MB upload limit.")
