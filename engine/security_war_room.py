@@ -70,7 +70,7 @@ class WarRoom:
     def consume_simulations(self, count: int, *, environment: str) -> int:
         if not isinstance(count, int) or count < 1:
             raise ValueError("Simulation count must be a positive integer")
-        if environment not in {"local_fork", "local_validator", "mock_chain", "unit_test"}:
+        if environment not in {"local_fork", "local_validator", "mock_chain", "unit_test", "daytona_sandbox"}:
             raise PermissionError("Attack simulations must use an isolated local environment")
         if count > self.simulations_remaining:
             raise RuntimeError(f"Simulation budget exceeded; {self.simulations_remaining} remain")
