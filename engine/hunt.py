@@ -232,7 +232,7 @@ def main():
                 status = "needs independent verification"
         daytona_replay = None
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
-            from daytona_verify import replay_final_reproduction
+            from daytona_verify import learning_note, replay_final_reproduction
             daytona_replay = replay_final_reproduction(
                 work, ["bash", "-lc", run_test],
                 job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
@@ -326,7 +326,7 @@ def main():
                 focus=instruction,
                 hypothesis=title + " | " + str(h.get("invariant", "")),
                 result=status,
-                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict + " | Daytona replay=" + json.dumps(daytona_replay or {"status": "not_run"}, ensure_ascii=False) + " | fix verification=" + json.dumps(fix_verification or {"verdict": "not_run"}, ensure_ascii=False),
+                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict + " | Daytona replay=" + learning_note(daytona_replay) + " | fix verification=" + json.dumps(fix_verification or {"verdict": "not_run"}, ensure_ascii=False),
             )
         except (OSError, ValueError) as exc:
             print("Learning memory unavailable; audit continues:", exc)
