@@ -6,6 +6,7 @@ never host credentials, and runs with Daytona network_policy.block_all.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tarfile
@@ -53,6 +54,7 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
         root = Path(work).resolve()
         total_bytes = 0
         file_count = 0
+        digest = hashlib.sha256()
         with tarfile.open(archive_path, "w:gz") as archive:
             for path in sorted(root.rglob("*")):
                 rel = path.relative_to(root)
@@ -68,10 +70,15 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
                     file_count += 1
                     if total_bytes > 250 * 1024 * 1024 or file_count > 100000:
                         raise ValueError("Replay snapshot exceeds Daytona's expanded size or file-count limit.")
+                    digest.update(rel.as_posix().encode("utf-8") + b"\\0")
+                    with path.open("rb") as source:
+                        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                            digest.update(chunk)
                     archive.add(path, arcname=rel.as_posix(), recursive=False)
         if archive_path.stat().st_size > MAX_ARCHIVE_BYTES:
             raise ValueError("Prepared replay snapshot exceeds Daytona's 50 MB upload limit.")
         result = run_simulation(archive_path, argv, job_id, timeout)
+        result["target_digest"] = digest.hexdigest()
         result["status"] = "executed" if result.get("exit_code") is not None else "inconclusive"
         result["interpretation"] = (
             "Independent runtime replay only. Interpret exit code and logs against the original test's "
