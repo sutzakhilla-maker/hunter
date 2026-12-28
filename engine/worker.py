@@ -247,6 +247,63 @@ def persist_run_evidence(job, report_path, report_text):
         })
 
 
+def persist_partial_evidence(job):
+    """Collect the last durable war-room/replay checkpoint when an engine stops early."""
+    ident = str(job.get("id") or "")
+    if not ident:
+        return
+    for war_room_file in (ROOT / "runs").glob("*/war-room.json"):
+        try:
+            if war_room_file.is_symlink() or not war_room_file.is_file():
+                continue
+            snapshot = json.loads(war_room_file.read_text())
+            if str(snapshot.get("job_id")) != ident:
+                continue
+            run_path = str(war_room_file.relative_to(ROOT))
+            api("hunter_job_evidence", "POST", body={
+                "job_id": ident, "evidence_type": "worker_event",
+                "status": "partial", "title": "Partial attack/fix/reviewer war-room checkpoint",
+                "artifact_path": run_path, "payload": snapshot,
+            })
+            replay_file = war_room_file.parent / "daytona-evidence.json"
+            if replay_file.is_file() and not replay_file.is_symlink():
+                replay = json.loads(replay_file.read_text())
+                status = replay.get("status", "inconclusive")
+                if status not in {"executed", "not_configured", "inconclusive", "failed"}:
+                    status = "inconclusive"
+                api("hunter_simulation_runs", "POST", body={
+                    "job_id": ident, "provider": replay.get("provider", "daytona"),
+                    "sandbox_id": replay.get("sandbox_id"), "target_name": job.get("target_name", ""),
+                    "target_digest": replay.get("target_digest"), "command": replay.get("command", []),
+                    "network_policy": replay.get("network_policy", "block_all"), "status": status,
+                    "exit_code": replay.get("exit_code"), "started_at": replay.get("started_at"),
+                    "finished_at": replay.get("finished_at"), "stdout": str(replay.get("stdout", ""))[-24000:],
+                    "stderr": str(replay.get("stderr", ""))[-24000:],
+                    "artifact_path": replay.get("artifact_archive"), "blob_pathname": replay.get("blob_pathname"),
+                    "error": replay.get("error") or replay.get("reason") or replay.get("blob_warning"),
+                })
+            for verification_file in sorted(war_room_file.parent.glob("fix-verification_*.json")):
+                if verification_file.is_symlink() or not verification_file.is_file():
+                    continue
+                verification = json.loads(verification_file.read_text())
+                verdict = verification.get("verdict")
+                if verdict not in {"verified", "not_verified", "inconclusive"}:
+                    verdict = "inconclusive"
+                api("hunter_fix_verifications", "POST", body={
+                    "job_id": ident, "finding_ref": verification.get("finding_ref"),
+                    "patch_ref": verification.get("patch_ref"),
+                    "original_reproducer_passed": bool(verification.get("original_reproducer_passed")),
+                    "regressions_passed": bool(verification.get("regressions_passed")),
+                    "patch_scope_matches": bool(verification.get("patch_scope_matches")),
+                    "independent_review_passed": bool(verification.get("independent_review_passed")),
+                    "verdict": verdict, "evidence": verification,
+                })
+            return
+        except (OSError, ValueError, KeyError) as exc:
+            print("Partial evidence collection failed:", str(exc)[:250])
+            return
+
+
 def run_job(job, on_progress=None):
     name, instruction = job.get("target_name", ""), job.get("instruction", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) or not instruction or len(instruction) > 500:
@@ -334,9 +391,17 @@ def run_job(job, on_progress=None):
                                      (lambda: job_status(job["id"])) if job.get("id") else None,
                                      env_extra={"HUNTER_JOB_ID": str(job.get("id") or "")})
     if timed_out:
+        try: persist_partial_evidence(job)
+        except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
         return "failed", with_activity("Audit timed out.", steps)
-    found = re.search(r"Report: (runs/[\w-]+/report\.md)", output)
+    if job.get("id") and cancelled(job["id"]):
+        try: persist_partial_evidence(job)
+        except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
+        return "rejected", with_activity("Audit execution was stopped by a job cancellation request.", steps)
+    found = re.search(r"Report: (runs/[\\w-]+/report\\.md)", output)
     if code or not found:
+        try: persist_partial_evidence(job)
+        except Exception as exc: print("Partial evidence persistence failed:", str(exc)[:250])
         return "failed", with_activity(output[-3000:], steps)
     report_text = (ROOT / found.group(1)).read_text()
     try:
