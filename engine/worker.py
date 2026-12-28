@@ -218,6 +218,7 @@ def persist_run_evidence(job, report_path, report_text):
             "job_id": ident, "provider": replay.get("provider", "daytona"),
             "sandbox_id": replay.get("sandbox_id"),
             "target_name": job.get("target_name", ""),
+            "target_digest": replay.get("target_digest"),
             "command": replay.get("command", []),
             "network_policy": replay.get("network_policy", "block_all"),
             "status": replay_status, "exit_code": replay.get("exit_code"),
