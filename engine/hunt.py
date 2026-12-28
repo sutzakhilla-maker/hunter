@@ -326,7 +326,7 @@ def main():
                 focus=instruction,
                 hypothesis=title + " | " + str(h.get("invariant", "")),
                 result=status,
-                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict + " | Daytona replay=" + json.dumps(daytona_replay or {"status": "not_run"}, ensure_ascii=False),
+                evidence=str(h.get("evidence", "")) + " | skeptic=" + verdict + " | Daytona replay=" + json.dumps(daytona_replay or {"status": "not_run"}, ensure_ascii=False) + " | fix verification=" + json.dumps(fix_verification or {"verdict": "not_run"}, ensure_ascii=False),
             )
         except (OSError, ValueError) as exc:
             print("Learning memory unavailable; audit continues:", exc)
