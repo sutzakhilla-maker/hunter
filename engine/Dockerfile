@@ -4,6 +4,8 @@ RUN sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)" \
  && cp -rL /root/.local/share/solana/install/active_release /opt/solana \
  && chmod -R a+rwX /opt/solana
 RUN curl -L https://foundry.paradigm.xyz | bash \
- && /root/.foundry/bin/foundryup
-ENV PATH=/opt/solana/bin:/root/.foundry/bin:$PATH
+ && FOUNDRY_DIR=/opt/foundry /root/.foundry/bin/foundryup \
+ && chmod -R a+rx /opt/foundry
+ENV FOUNDRY_DIR=/opt/foundry
+ENV PATH=/opt/solana/bin:/opt/foundry/bin:$PATH
 ENV CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback
