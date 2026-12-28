@@ -30,12 +30,14 @@ class LearningCoreTests(unittest.TestCase):
     def test_skill_requires_three_independent_reproductions_and_human_approval(self):
         fp = lc.discover_skill("withdrawal invariant", "Check owner before state mutation")
         self.assertEqual(lc.get_skill(fp)["state"], "EXPERIMENTAL")
-        lc.validate_skill(fp, reproducible=True, independent_review=True)
-        lc.validate_skill(fp, reproducible=True, independent_review=True)
+        lc.validate_skill(fp, evidence_ref="run-1", reproducible=True, independent_review=True)
+        lc.validate_skill(fp, evidence_ref="run-2", reproducible=True, independent_review=True)
         self.assertEqual(lc.get_skill(fp)["state"], "EXPERIMENTAL")
         with self.assertRaises(ValueError):
+            lc.validate_skill(fp, evidence_ref="run-1", reproducible=True, independent_review=True)
+        with self.assertRaises(ValueError):
             lc.approve_skill(fp, human_approved=True)
-        lc.validate_skill(fp, reproducible=True, independent_review=True)
+        lc.validate_skill(fp, evidence_ref="run-3", reproducible=True, independent_review=True)
         self.assertEqual(lc.get_skill(fp)["state"], "VALIDATED")
         with self.assertRaises(PermissionError):
             lc.approve_skill(fp, human_approved=False)
@@ -43,8 +45,8 @@ class LearningCoreTests(unittest.TestCase):
 
     def test_failed_or_non_independent_validation_does_not_promote(self):
         fp = lc.discover_skill("candidate", "A test technique")
-        lc.validate_skill(fp, reproducible=True, independent_review=False)
-        lc.validate_skill(fp, reproducible=False, independent_review=True)
+        lc.validate_skill(fp, evidence_ref="unreviewed", reproducible=True, independent_review=False)
+        lc.validate_skill(fp, evidence_ref="failed", reproducible=False, independent_review=True)
         self.assertEqual(lc.get_skill(fp)["evidence_count"], 0)
         self.assertEqual(lc.get_skill(fp)["state"], "EXPERIMENTAL")
 
