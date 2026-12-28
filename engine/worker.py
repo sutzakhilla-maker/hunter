@@ -301,7 +301,7 @@ def run_job(job, on_progress=None):
             on_step, 4 * 3600,
             None,
             pause_process=False,
-            exclude_env={"DAYTONA_API_KEY", "SUPABASE_SERVICE_ROLE_KEY", "BLOB_READ_WRITE_TOKEN"}
+            exclude_env={"DAYTONA_API_KEY", "BLOB_READ_WRITE_TOKEN", "NEON_DATABASE_URL", "GITHUB_TOKEN", "GH_TOKEN", "VERCEL_TOKEN"}
         )
         if timed_out:
             return "failed", with_activity("OpenHands audit timed out after four hours.", steps)
