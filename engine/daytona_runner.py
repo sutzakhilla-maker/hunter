@@ -110,7 +110,7 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
         result["sandbox_id"] = sandbox.id
         sandbox.fs.upload_file(str(archive_path), "/tmp/hunter-source.tar.gz")
         unpack = sandbox.exec(
-            argv=["bash", "-lc", "mkdir -p /workspace/project && tar -xzf /tmp/hunter-source.tar.gz -C /workspace/project"],
+            argv=["bash", "-lc", "mkdir -p /tmp/hunter-project && tar -xzf /tmp/hunter-source.tar.gz -C /tmp/hunter-project"],
             cwd="/",
             execution_timeout=120,
         )
@@ -119,7 +119,7 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
 
         execution = sandbox.exec(
             argv=command,
-            cwd="/workspace/project",
+            cwd="/tmp/hunter-project",
             execution_timeout=timeout,
             timeout=timeout + 30,
         )
@@ -130,7 +130,7 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
 
         # Collect artifacts separately; the result archive is never executed or extracted by Hunter.
         pack = sandbox.exec(
-            argv=["bash", "-lc", "mkdir -p /workspace/project/artifacts && tar -czf /tmp/hunter-artifacts.tar.gz -C /workspace/project artifacts"],
+            argv=["bash", "-lc", "mkdir -p /tmp/hunter-project/artifacts && tar -czf /tmp/hunter-artifacts.tar.gz -C /tmp/hunter-project artifacts"],
             cwd="/",
             execution_timeout=120,
         )
