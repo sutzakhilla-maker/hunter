@@ -68,7 +68,7 @@ python3 engine/research.py discover lending
 python3 engine/research.py discover lending --ecosystem sui
 ```
 
-A search result is not permission to test it.
+A search result does not authorize interaction with a live target. Hunter may still test a disposable local copy offline.
 
 ## Prepare a target for local sandbox testing
 
