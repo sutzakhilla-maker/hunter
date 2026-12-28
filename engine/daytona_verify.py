@@ -53,12 +53,17 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
     run_dir.mkdir(parents=True, exist_ok=True)
     evidence_path = run_dir / "daytona-evidence.json"
     started_at = datetime.now(timezone.utc).isoformat()
+    missing = []
     if not os.getenv("DAYTONA_API_KEY"):
+        missing.append("DAYTONA_API_KEY")
+    if not os.getenv("HUNTER_DAYTONA_IMAGE"):
+        missing.append("HUNTER_DAYTONA_IMAGE")
+    if missing:
         result = {"status": "not_configured", "provider": "daytona", "job_id": job_id,
                   "command": argv, "network_policy": "block_all", "exit_code": None,
                   "started_at": started_at,
-                  "reason": "DAYTONA_API_KEY is unavailable in the trusted Codespaces worker.",
-                  "finished_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
+                  "reason": "Missing trusted Codespaces configuration: " + ", ".join(missing),
+                  "finished_at": datetime.now(timezone.utc).isoformat()}
         evidence_path.write_text(json.dumps(result, indent=2))
         return result
 
@@ -105,7 +110,7 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
                   "command": argv, "network_policy": "block_all", "exit_code": None,
                   "started_at": started_at,
                   "error": f"{type(exc).__name__}: {str(exc)[:1000]}",
-                  "finished_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
+                  "finished_at": datetime.now(timezone.utc).isoformat()}
     finally:
         if archive_path:
             archive_path.unlink(missing_ok=True)
