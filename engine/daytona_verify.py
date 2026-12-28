@@ -1,0 +1,75 @@
+"""Optional independent Daytona replay for a locally reproduced exploit.
+
+Only the trusted Codespaces audit engine calls this after its local test and
+independent review succeed. The sandbox receives a sanitized project snapshot,
+never host credentials, and runs with Daytona network_policy.block_all.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tarfile
+import tempfile
+from pathlib import Path
+
+from daytona_runner import MAX_ARCHIVE_BYTES, run_simulation
+
+SENSITIVE_PARTS = {".git", ".npmrc", ".netrc", ".pypirc"}
+SENSITIVE_SUFFIXES = {".pem", ".key", ".keystore", ".jks"}
+
+
+def _safe_member(path: Path) -> bool:
+    parts = [part.lower() for part in path.parts]
+    name = path.name.lower()
+    if any(part in SENSITIVE_PARTS or part.startswith(".env")
+           or part.startswith("credentials") or "keypair" in part for part in parts):
+        return False
+    if path.suffix.lower() in SENSITIVE_SUFFIXES:
+        return False
+    return True
+
+
+def replay_final_reproduction(work: str | Path, argv: list[str], *,
+                              job_id: str, run_dir: str | Path,
+                              timeout: int = 1800) -> dict:
+    """Replay one already-reviewed local reproducer in Daytona; never changes its verdict."""
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    evidence_path = run_dir / "daytona-evidence.json"
+    if not os.getenv("DAYTONA_API_KEY"):
+        result = {"status": "not_configured", "provider": "daytona",
+                  "reason": "DAYTONA_API_KEY is unavailable in the trusted Codespaces worker."}
+        evidence_path.write_text(json.dumps(result, indent=2))
+        return result
+
+    archive_path = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="hunter-daytona-", suffix=".tar.gz",
+                                         dir=run_dir, delete=False) as handle:
+            archive_path = Path(handle.name)
+        root = Path(work).resolve()
+        with tarfile.open(archive_path, "w:gz") as archive:
+            for path in sorted(root.rglob("*")):
+                rel = path.relative_to(root)
+                if not _safe_member(rel) or path.is_symlink():
+                    continue
+                if path.is_dir():
+                    archive.add(path, arcname=rel.as_posix(), recursive=False)
+                elif path.is_file() and path.stat().st_size <= 10 * 1024 * 1024:
+                    archive.add(path, arcname=rel.as_posix(), recursive=False)
+        if archive_path.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise ValueError("Prepared replay snapshot exceeds Daytona's 50 MB upload limit.")
+        result = run_simulation(archive_path, argv, job_id, timeout)
+        result["status"] = "executed" if result.get("exit_code") is not None else "inconclusive"
+        result["interpretation"] = (
+            "Independent runtime replay only. Interpret exit code and logs against the original test's "
+            "sanity and exploit assertions; this replay does not independently approve the finding."
+        )
+    except Exception as exc:
+        result = {"status": "inconclusive", "provider": "daytona",
+                  "error": f"{type(exc).__name__}: {str(exc)[:1000]}"}
+    finally:
+        if archive_path:
+            archive_path.unlink(missing_ok=True)
+    evidence_path.write_text(json.dumps(result, indent=2, ensure_ascii=False))
+    return result
