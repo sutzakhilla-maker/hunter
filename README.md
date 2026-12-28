@@ -1,6 +1,6 @@
 # hunter
 
-Bug hunting assistant for programs you own or are authorised to test.
+Bug hunting assistant for public source code and systems you are authorised to test. Public repositories can be tested locally in isolated no-network sandboxes; live external testing still requires explicit authorization.
 
 - **Discovery:** protocols across blockchain ecosystems.
 - **Auditing:** Solana/Anchor uses the dedicated LiteSVM local exploit pipeline. Foundry EVM/Solidity projects use a dedicated local exploit engine with up to 10 materially distinct attack variants per hypothesis, Foundry execution, raw test artifacts, and an independent skeptic gate. Hardhat, Sui Move, Aptos Move, Cosmos SDK Go and TON now have dedicated local test adapters; projects without a recognized local test harness remain source-review-only.
@@ -91,7 +91,7 @@ For Foundry EVM repositories, `hunt.py` automatically routes to `engine/evm_hunt
 
 ## OpenHands coding tasks from Hunter
 
-OpenHands is integrated into the existing Codespaces worker through the official Software Agent SDK and its DockerWorkspace backend. It runs in a disposable Docker workspace, receives a filtered snapshot of an already-authorised `targets/NAME` directory, and returns a patch under `runs/`. It does not modify the original target, push commits, deploy, or receive Hunter's GitHub/Supabase credentials.
+OpenHands is integrated into the existing Codespaces worker through the official Software Agent SDK and its DockerWorkspace backend. It runs in a disposable Docker workspace, receives a filtered snapshot of a prepared `targets/NAME` directory, and returns a patch under `runs/`. It does not modify the original target, push commits, deploy, or receive Hunter's GitHub/Supabase credentials.
 
 Install the SDK in the Codespace:
 
@@ -107,7 +107,7 @@ After preparing a public repository snapshot and starting `python3 engine/worker
 Run a local audit on target demo using OpenHands: inspect the withdrawal flow, add regression tests for access-control edge cases, and report any changes.
 ```
 
-Hunter's existing **Allow once / Allow always / Decline** approval remains in force. The worker checks `scope.json` before dispatch. OpenHands is a coding executor, not a replacement for Hunter's security auditor; Hunter must independently review the returned patch before anyone applies it.
+Hunter's existing **Allow once / Allow always / Decline** approval remains in force. The worker validates the local snapshot path and symlink boundary before dispatch; it does not need target ownership approval for offline tests. OpenHands is a coding executor, not a replacement for Hunter's security auditor; Hunter must independently review the returned patch before anyone applies it.
 
 ## Hunter self-inspection
 
