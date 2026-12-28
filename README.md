@@ -41,7 +41,7 @@ Set `HUNTER_WORKER=docker` in Vercel and redeploy, so "start working" no longer 
 ## Teach and repair
 
 - `lesson: ...` in chat saves a lesson that later audits read.
-- `learn: TOPIC` searches the web and saves short coding notes with their sources. Review them in Memory Manager.
+- `learn: TOPIC` researches broad natural-language topics and saves sourced knowledge cards with concepts, practical methods, examples, and limitations. These are research notes, not verified executable skills.
 - `train: SKILL` practises in a fresh disposable workspace (after **Allow once**) and keeps what it verified.
 - Repair jobs run the Python tests and feed real failures back to the agent, up to three attempts.
 - `repair yourself: ...` asks for a fix. After **Allow once**, the worker opens a pull request. It never merges. It can change most of Hunter, but not the security core listed in `engine/repair.py`.
@@ -144,3 +144,4 @@ This is model-directed tool selection, not unrestricted shell access. Adding a c
 ### Live OpenHands sessions
 
 OpenHands jobs persist a job-scoped conversation ID and recent event history in `hunter_openhands_sessions`. DeepSeek can inspect that event history, send follow-up messages into the same conversation, send follow-up messages into that conversation through `send_openhands_message`, and run commands in the same Docker workspace through `openhands_terminal`. Pause and resume operate on both the OpenHands conversation and its Docker workspace; terminal commands are accepted while paused. Apply the SQL migrations in `supabase/migrations` when provisioning a new Hunter database.
+\n\n## Intelligence architecture\n\nSee [Hunter Intelligence Architecture](hunter/INTELLIGENCE_ARCHITECTURE.md) for the language-first reasoning design, five mathematical capabilities, five advanced coding/verification capabilities, multimodal comprehension direction, and evidence requirements. The architecture describes the intended capability set; individual solver, fuzzing, symbolic-execution, OCR, and synthesis adapters must be integrated and validated before they are advertised as active runtime features.\n
