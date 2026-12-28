@@ -87,6 +87,16 @@ class DaytonaRunnerValidationTests(unittest.TestCase):
         finally:
             path.unlink()
 
+    def test_rejects_credential_paths_in_archive(self):
+        for name in (".ssh/id_ed25519", ".aws/credentials", "secrets/mnemonic.json",
+                     "wallet.json", "config/private_key.json", "terraform.tfstate"):
+            path = self.archive(name)
+            try:
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    validate_source_archive(path)
+            finally:
+                path.unlink()
+
     def test_rejects_symlinks(self):
         path = self.archive("src/link", "symlink")
         try:
