@@ -75,7 +75,6 @@ python3 engine/hunt.py targets/demo "Focus on who can withdraw funds"
 ```
 
 For Foundry EVM repositories, `hunt.py` automatically routes to `engine/evm_hunt.py`. The sandbox image includes Foundry, and generated tests run with Docker networking disabled. The baseline `forge test` suite must pass before exploit hypotheses are tested. Generated attack tests and raw logs are saved under the run directory. A candidate is only eligible for confirmation when the sanity test passes, the invariant test fails with `HUNTER_INVARIANT_BROKEN`, and an independent reviewer confirms attacker reachability and impact. Hardhat-only projects and non-EVM ecosystems do not yet receive this deep execution path.
-```
 
 ## OpenHands coding tasks from Hunter
 
