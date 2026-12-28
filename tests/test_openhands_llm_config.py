@@ -38,8 +38,8 @@ class OpenHandsLLMConfigTests(unittest.TestCase):
                "HUNTER_LLM_BASE_URL": "https://inferaft.com/v1",
                "OPENHANDS_MODEL": "deepseek-v4.1-flash", "HUNT_MODEL": "deepseek-v4-pro"}
         chat, hands = chat_config(env), openhands_llm_config(env)
-        self.assertEqual(chat["model"], "moonshotai/kimi-k3.1-pro")
-        self.assertEqual(hands["model"], "openai/moonshotai/kimi-k3.1-pro")
+        self.assertEqual(chat["model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        self.assertEqual(hands["model"], "openai/nvidia/nemotron-3.5-super-vl-120b-a12b")
         for config in (chat, hands):
             self.assertEqual(config["api_key"], "test-nvidia")
             self.assertEqual(config["base_url"], "https://integrate.api.nvidia.com/v1")

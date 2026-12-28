@@ -10,10 +10,10 @@ RETRY = {"num_retries": 10, "retry_min_wait": 8, "retry_max_wait": 120}
 
 
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_MODEL = "moonshotai/kimi-k3.1-pro"
+NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 
-NVIDIA_BACKUP = "z-ai/glm-5.3-flash"
+NVIDIA_BACKUP = "moonshotai/kimi-k3.1-pro"
 # Failures another model may not share: busy, rate limited, retired, broken or slow.
 SWITCH_CODES = {402, 404, 408, 409, 410, 429, 500, 502, 503, 504}
 

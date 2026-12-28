@@ -22,14 +22,14 @@ class FallbackTests(unittest.TestCase):
         def fake(request, timeout):
             model = json.loads(request.data)["model"]
             tried.append(model)
-            if "kimi" in model:
+            if "nemotron" in model:
                 raise urllib.error.HTTPError(request.full_url, 429, "busy", {}, io.BytesIO(b"busy"))
             return io.BytesIO(b'{"choices": [{"message": {"content": "ok"}}]}')
 
         with mock.patch("urllib.request.urlopen", fake):
             _, config = llm_config.complete({"messages": []}, 5, ENV)
-        self.assertEqual(tried, ["moonshotai/kimi-k3.1-pro", "z-ai/glm-5.3-flash"])
-        self.assertEqual(config["model"], "z-ai/glm-5.3-flash")
+        self.assertEqual(tried, ["nvidia/nemotron-3.5-super-vl-120b-a12b", "moonshotai/kimi-k3.1-pro"])
+        self.assertEqual(config["model"], "moonshotai/kimi-k3.1-pro")
 
     def test_a_bad_request_is_not_repeated_elsewhere(self):
         calls = []

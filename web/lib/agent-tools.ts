@@ -244,9 +244,9 @@ function chatCandidates(): Candidate[] {
   const add = (apiKey: string, baseUrl: string, model: string, extra: object = {}) =>
     found.push({ apiKey, baseUrl: baseUrl.replace(/\/$/, ""), model, extra });
   if (env.NVIDIA_API_KEY) {
-    const kimi = "moonshotai/kimi-k3.1-pro", glm = "z-ai/glm-5.3-flash";
-    const first = env.NVIDIA_MODEL || kimi;
-    const backup = env.NVIDIA_BACKUP_MODEL || (first === glm ? kimi : glm);
+    const nemotron = "nvidia/nemotron-3.5-super-vl-120b-a12b", kimi = "moonshotai/kimi-k3.1-pro";
+    const first = env.NVIDIA_MODEL || nemotron;
+    const backup = env.NVIDIA_BACKUP_MODEL || (first === kimi ? nemotron : kimi);
     // Chat replies have a time limit, so keep reasoning light here.
     for (const model of new Set([first, backup])) {
       add(env.NVIDIA_API_KEY, env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1", model, { reasoning_effort: "low" });

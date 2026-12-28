@@ -8,7 +8,7 @@ Bug hunting assistant for programs you own or are authorised to test.
 
 ## Secrets
 
-Codespaces: `NVIDIA_API_KEY` (preferred; uses `moonshotai/kimi-k3.1-pro`, override with `NVIDIA_MODEL`), otherwise `INFERAFT_API_KEY` or `DEEPSEEK_API_KEY` fallback, `HUNTER_LLM_BASE_URL` (optional), `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+Codespaces: `NVIDIA_API_KEY` (preferred; uses `nvidia/nemotron-3.5-super-vl-120b-a12b`, override with `NVIDIA_MODEL`), otherwise `INFERAFT_API_KEY` or `DEEPSEEK_API_KEY` fallback, `HUNTER_LLM_BASE_URL` (optional), `FIRECRAWL_API_KEY`, `BRAVE_SEARCH_API_KEY`, `GH_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 Vercel (root directory `web`): the same, plus `HUNTER_ACCESS_PASSWORD` and `HUNTER_AUTH_SECRET`. Set `HUNTER_AUTH_SECRET` to a unique random value of at least 32 characters. Keep all secrets server-side; never prefix them with `NEXT_PUBLIC_`.
 
