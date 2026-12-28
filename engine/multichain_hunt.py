@@ -181,7 +181,7 @@ def main():
                         result={"REPRODUCED":"reproduced", "NOT_REPRODUCED":"not reproduced",
                                 "HARNESS_FAILURE":"harness failure", "BUDGET_EXHAUSTED":"harness failure",
                                 "NEEDS_INDEPENDENT_VERIFICATION":"needs independent verification"}.get(final, "harness failure"),
-                        evidence=str(h.get("evidence", "")) + " | " + reviewer)
+                        evidence=str(h.get("evidence", "")) + " | " + reviewer + " | Daytona replay=" + json.dumps(daytona_replay or {"status": "not_run"}, ensure_ascii=False))
         report += ["",f"## {n}. {title}",f"Severity estimate: {h.get('severity','unknown')}",f"Invariant: {h.get('invariant','')}",f"Attack path: {h.get('path','')}",f"Result: {final}",f"Variants executed: {len(records)}"]
         report += [f"- Variant {v}: {s}; exit={code}; artifacts=hypothesis_{n}_variant_{v}.test/.log" for v,s,code in records]
         if reviewer: report.append("Independent review: "+reviewer)
