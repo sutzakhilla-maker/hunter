@@ -272,9 +272,9 @@ def main():
             fix_check = second_opinion(
                 call, docs("SKEPTIC.md", "SAFETY.md"),
                 "Independently review this proposed remediation. Verify the original reproducer was not changed and now passes, the pre-existing baseline/regression suite passes, every modified path is inside the original source-file set, and the patch addresses the reported root cause without broad unrelated changes. Do not treat a model-generated patch or green test alone as proof. Return JSON with verdict CONFIRMED, REJECTED, or NEEDS WORK and reason.",
-                f"Finding: {json.dumps(h)}\\nOriginal source paths: {json.dumps(sorted(original))}\\n"
-                f"Proposed changed paths: {json.dumps(sorted(files))}\\nPatch:\\n{patch[:12000]}\\n"
-                f"Unchanged reproducer:\\n{test[:12000]}\\nRetest output:\\n{fix_out[-6000:]}\\n"
+                f"Finding: {json.dumps(h)}\nOriginal source paths: {json.dumps(sorted(original))}\n"
+                f"Proposed changed paths: {json.dumps(sorted(files))}\nPatch:\n{patch[:12000]}\n"
+                f"Unchanged reproducer:\n{test[:12000]}\nRetest output:\n{fix_out[-6000:]}\n"
                 f"Baseline passed before patch: {baseline}"
             )
             fix_review_passed = fix_check.get("verdict") == "CONFIRMED" and bool(fix_check.get("independent", False))
