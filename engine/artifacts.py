@@ -6,7 +6,7 @@ falls back to public access.
 import os
 from pathlib import Path
 
-SUFFIXES = {".md", ".log", ".rs", ".sol", ".test", ".json"}
+SUFFIXES = {".md", ".log", ".rs", ".sol", ".test", ".json", ".patch"}
 def _bounded_limit(name, default, ceiling):
     try:
         requested = int(os.getenv(name, str(default)))
