@@ -14,7 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.getenv("HUNTER_LEARNING_DB", str(ROOT / "runs" / "hunter_learning.sqlite3")))
 VALID_RESULTS = {"reproduced", "not reproduced", "harness failure", "rejected by skeptic",
-                 "needs independent verification", "reproduced and fixed (review the patch)"}
+                 "needs independent verification", "test could not be built or run",
+                 "reproduced, fix FAILED", "reproduced and fixed (review the patch)"}
 SKILL_STATES = {"DISCOVERED", "EXPERIMENTAL", "VALIDATED", "APPROVED", "DEPRECATED"}
 
 
