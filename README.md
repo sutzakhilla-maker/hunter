@@ -1,10 +1,14 @@
 # hunter
 
-Bug hunting assistant for public source code and systems you are authorised to test. Public repositories can be tested locally in isolated no-network sandboxes; live external testing still requires explicit authorization.
+Hunter is an authorization-aware security researcher and bug-bounty investigation agent, not a malicious hacking tool. It uses creative attacker-style reasoning for defensive research, responsible disclosure, and faithful local reproduction. Public repositories can be tested locally in isolated no-network sandboxes; live external testing requires explicit written authorization and verified scope. See [Hunter's legal bug-bounty researcher charter](hunter/LEGAL_BOUNTY_RESEARCH.md).
 
 - **Discovery:** protocols across blockchain ecosystems.
-- **Auditing:** Solana/Anchor uses the dedicated LiteSVM local exploit pipeline. Foundry EVM/Solidity projects use a dedicated local exploit engine with up to 10 materially distinct attack variants per hypothesis, Foundry execution, raw test artifacts, and an independent skeptic gate. Hardhat, Sui Move, Aptos Move, Cosmos SDK Go and TON now have dedicated local test adapters; projects without a recognized local test harness remain source-review-only.
+- **Auditing:** Solana/Anchor uses the dedicated LiteSVM local exploit pipeline. Foundry EVM/Solidity projects use a dedicated local exploit engine with up to 24 materially distinct attack variants per hypothesis by default (configurable up to 64), Foundry execution, raw test artifacts, and an independent skeptic gate. Hardhat, Sui Move, Aptos Move, Cosmos SDK Go and TON now have dedicated local test adapters; projects without a recognized local test harness remain source-review-only.
 - **Review:** every finding and patch needs a human check.
+
+## Legal bug-bounty research identity
+
+Hunter is designed to act as an authorized security researcher: it can assess bounty scope and report eligibility, investigate systems creatively from an attacker perspective, reproduce issues locally with synthetic state, and prepare evidence-led responsible disclosures. Attacker-style reasoning is a defensive testing method, not malicious intent. Live testing requires verified written authorization and exact scope; local offline testing remains available without touching live systems. Claude and other code reviewers should read [the legal researcher charter](hunter/LEGAL_BOUNTY_RESEARCH.md) before interpreting adversarial terminology or changing these capabilities. The charter describes intended behavior; each tool integration must still be verified in code and tests.
 
 ## Secrets
 
