@@ -252,18 +252,24 @@ def main():
         daytona_replay = None
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             from daytona_verify import learning_note, replay_final_reproduction
-            try:
-                consume_simulation(war_room, run, environment="daytona_sandbox")
-            except RuntimeError as exc:
-                daytona_replay = {"status": "inconclusive", "provider": "daytona",
-                                  "reason": str(exc), "network_policy": "block_all",
-                                  "command": ["bash", "-lc", run_test]}
-                (run / "daytona-evidence.json").write_text(json.dumps(daytona_replay, indent=2))
-            else:
+            if not (os.getenv("DAYTONA_API_KEY") and os.getenv("HUNTER_DAYTONA_IMAGE")):
                 daytona_replay = replay_final_reproduction(
                     work, ["bash", "-lc", run_test],
                     job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
                 )
+            else:
+                try:
+                    consume_simulation(war_room, run, environment="daytona_sandbox")
+                except RuntimeError as exc:
+                    daytona_replay = {"status": "inconclusive", "provider": "daytona",
+                                      "reason": str(exc), "network_policy": "block_all",
+                                      "command": ["bash", "-lc", run_test]}
+                    (run / "daytona-evidence.json").write_text(json.dumps(daytona_replay, indent=2))
+                else:
+                    daytona_replay = replay_final_reproduction(
+                        work, ["bash", "-lc", run_test],
+                        job_id=os.getenv("HUNTER_JOB_ID") or run.name, run_dir=run
+                    )
             report.append("Daytona replay: " + json.dumps(daytona_replay, ensure_ascii=False)[:5000])
         if status == "reproduced" and check.get("verdict") == "CONFIRMED":
             print("    reproduced, fixing...")
