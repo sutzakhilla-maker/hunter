@@ -2,11 +2,33 @@ import { inspectWebsite, researchWeb, validatePublicWebsite } from "./discover";
 import { jinaRead, libraryDocs } from "./readers";
 import { readGithubRepository } from "./github-repository";
 import { memoryDb } from "./memory";
+import { readStoredFiles, readJobEvidence, readLearning } from "./data-tools";
+import { wakeCodespace } from "./codespace";
 
 type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string; tool_call_id?: string; name?: string; tool_calls?: unknown[] };
 type Emit = (text: string) => void;
 
 const definitions = [
+  {
+    type: "function",
+    function: { name: "read_stored_files", description: "List or read Hunter run reports, logs and patches in private Blob storage. Give a folder to list or a text file to read.", parameters: { type: "object", properties: { path: { type: "string", maxLength: 300 } }, additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "read_job_evidence", description: "Read a job's evidence, simulation output, reviews and fix checks from Supabase.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["job_id"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "read_learning", description: "Search Hunter's learned experiments and skills in Neon.", parameters: { type: "object", properties: { query: { type: "string", maxLength: 100 } }, additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "wake_codespace", description: "Start Hunter's Codespace so the worker can pick up queued jobs.", parameters: { type: "object", properties: {}, additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "run_in_daytona", description: "Run one command on a prepared local snapshot in a disposable Daytona sandbox with no network.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, argv: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 } }, required: ["target_name", "argv"], additionalProperties: false } }
+  },
   {
     type: "function",
     function: { name: "inspect_openhands_session", description: "Inspect the live OpenHands conversation event history and session status for a Hunter job.", parameters: { type: "object", properties: { job_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["job_id"], additionalProperties: false } }
@@ -96,6 +118,11 @@ const definitions = [
 ] as const;
 
 const catalog = [
+  { name: "read_stored_files", purpose: "Read saved run files from private Blob.", boundary: "Read-only; runs/ and hunter/war-room/ only." },
+  { name: "read_job_evidence", purpose: "Read a job's stored evidence from Supabase.", boundary: "Read-only." },
+  { name: "read_learning", purpose: "Search learning records in Neon.", boundary: "Read-only." },
+  { name: "wake_codespace", purpose: "Start Hunter's own Codespace.", boundary: "Only the Hunter repository's Codespace." },
+  { name: "run_in_daytona", purpose: "Run a command on a prepared snapshot in Daytona.", boundary: "Requires Allow always; sandbox has no network and no credentials." },
   { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
   { name: "send_job_message", purpose: "Queue an instruction for a paused native Hunter audit and apply it at the next checkpoint after resume.", boundary: "Paused native jobs in the same conversation only; 4,000-character limit." },
   { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
@@ -168,6 +195,29 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
       if (latest[0]?.terminal_response_id === requestId) return { output: latest[0].terminal_response || "" };
     }
     throw new Error("OpenHands terminal command timed out.");
+  }
+
+  if (name === "read_stored_files") return await readStoredFiles(typeof args.path === "string" && args.path ? args.path : "runs/");
+  if (name === "read_job_evidence") {
+    const id = args.job_id;
+    if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    return await readJobEvidence(id);
+  }
+  if (name === "read_learning") return await readLearning(typeof args.query === "string" ? args.query : "");
+  if (name === "wake_codespace") return await wakeCodespace();
+  if (name === "run_in_daytona") {
+    const target = args.target_name, argv = args.argv;
+    if (typeof target !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(target) || !Array.isArray(argv) || !argv.length || !argv.every(a => typeof a === "string" && a)) {
+      throw new Error("Give a prepared target name and a command as a list of arguments.");
+    }
+    const instruction = "DAYTONA " + JSON.stringify(argv);
+    if (instruction.length > 500) throw new Error("The command is too long for one job.");
+    const access = await memoryDb("hunter_codespace_access", "GET", "?id=eq.1&select=mode");
+    if (access[0]?.mode !== "always") throw new Error("Enable Allow always in the workspace header before running in Daytona.");
+    const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: target, instruction, status: "queued", access_grant_type: "always" });
+    if (!rows[0]?.id) throw new Error("The Daytona run could not be queued.");
+    emit("Queued Daytona run " + rows[0].id + " for targets/" + target + ".");
+    return { job_id: rows[0].id, status: "queued", note: "Wake the Codespace if it is asleep. Read the result with read_job_evidence." };
   }
 
   if (name === "start_openhands_task") {
@@ -442,7 +492,7 @@ export async function runAgentToolLoop(
       }
       const name = String(call.function?.name || "");
       const rawArgs = String(call.function?.arguments || "{}");
-      const consequential = new Set(["start_audit", "send_openhands_message", "send_job_message", "openhands_terminal", "control_job"]);
+      const consequential = new Set(["start_audit", "start_openhands_task", "run_in_daytona", "wake_codespace", "send_openhands_message", "send_job_message", "openhands_terminal", "control_job"]);
       let result: unknown;
       if (consequential.has(name)) {
         emit("Checking that the proposed action matches your instruction and scope...");
