@@ -227,7 +227,10 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
     if (!rows[0]?.id) throw new Error("The Daytona run could not be queued.");
     created.push(rows[0].id);
     emit("Queued Daytona run " + rows[0].id + " for targets/" + target + ".");
-    return { job_id: rows[0].id, status: "queued", note: "Wake the Codespace if it is asleep. Read the result with read_job_evidence." };
+    let workerWake;
+    try { workerWake = await wakeCodespace(); }
+    catch (error) { workerWake = "Queued; Codespace wake needs attention: " + (error instanceof Error ? error.message : "unknown error"); }
+    return { job_id: rows[0].id, status: "queued", worker: workerWake, note: "Read the result with read_job_evidence. Daytona executes only in a disposable no-network sandbox." };
   }
 
   if (name === "start_openhands_task") {
