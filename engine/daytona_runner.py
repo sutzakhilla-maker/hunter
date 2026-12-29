@@ -90,13 +90,15 @@ def validate_argv(argv: list[str]) -> list[str]:
 
 
 def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
-                   timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
+                   timeout: int = DEFAULT_TIMEOUT, image: str | None = None) -> dict[str, Any]:
     """Run one command in a fresh no-egress Daytona sandbox and return evidence."""
     if not os.getenv("DAYTONA_API_KEY"):
         raise RuntimeError("DAYTONA_API_KEY is not configured in the trusted Codespaces worker environment.")
-    image = os.getenv("HUNTER_DAYTONA_IMAGE", "").strip()
+    image = (image or os.getenv("HUNTER_DAYTONA_IMAGE", "")).strip()
     if not image:
-        raise RuntimeError("HUNTER_DAYTONA_IMAGE must name a registered Daytona image; refusing to rely on an unspecified organization default.")
+        raise RuntimeError("No registered Daytona image was selected; configure HUNTER_DAYTONA_IMAGES_JSON or HUNTER_DAYTONA_IMAGE.")
+    if len(image) > 200 or any(ch.isspace() for ch in image):
+        raise ValueError("Configured Daytona image reference is invalid.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(job_id)):
         raise ValueError("Invalid Hunter job ID.")
     if not isinstance(timeout, int) or not 1 <= timeout <= MAX_TIMEOUT:
@@ -119,6 +121,7 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
         "provider": "daytona",
         "job_id": job_id,
         "network_policy": "block_all",
+        "image": image,
         "command": command,
         "started_at": datetime.now(timezone.utc).isoformat(),
         "exit_code": None,

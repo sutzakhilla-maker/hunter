@@ -18,7 +18,25 @@ No pre-created sandbox is needed. The image is a reusable template; each job rec
 Set these as repository or Codespace secrets for the trusted Hunter worker:
 
 - `DAYTONA_API_KEY`: Daytona project API key. This stays in Codespaces only.
-- `HUNTER_DAYTONA_IMAGE`: the exact registered image name or `img_...` ID, preferably pinned to a version/digest.
+- `HUNTER_DAYTONA_IMAGE`: fallback registered image name or `img_...` ID.
+- `HUNTER_DAYTONA_IMAGES_JSON`: optional JSON object mapping detected chain profiles to exact registered Daytona image names or IDs. Hunter detects repository manifests and chooses the matching profile automatically. Supported keys: `solana`, `evm`, `aptos`, `sui`, `ton`, `cosmos`, `multichain`, and `default`.
+
+Example (replace each value with an image that is actually registered in your Daytona project):
+
+```json
+{
+  "solana": "YOUR_REGISTERED_SOLANA_IMAGE",
+  "evm": "YOUR_REGISTERED_EVM_IMAGE",
+  "aptos": "YOUR_REGISTERED_APTOS_IMAGE",
+  "sui": "YOUR_REGISTERED_SUI_IMAGE",
+  "ton": "YOUR_REGISTERED_TON_IMAGE",
+  "cosmos": "YOUR_REGISTERED_COSMOS_IMAGE",
+  "multichain": "YOUR_REGISTERED_MULTICHAIN_IMAGE",
+  "default": "YOUR_REGISTERED_DEFAULT_IMAGE"
+}
+```
+
+For a repository containing more than one detected chain, Hunter selects `multichain`. If a specific profile is absent, it falls back to the `default` entry and then `HUNTER_DAYTONA_IMAGE`. The selected image profile and image reference are recorded in the replay evidence.
 - `BLOB_READ_WRITE_TOKEN`: optional; needed only if Daytona artifacts should be uploaded to private Vercel Blob storage.
 
 Keep `DAYTONA_API_KEY` out of Vercel client variables, OpenHands, sandbox environment variables, source archives, logs, and Git.
