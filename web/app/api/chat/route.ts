@@ -81,7 +81,8 @@ RESPONSE STYLE:
 BUG-HUNTING:
 - The user may naturally request an audit of a company, protocol, exchange, repository, smart contract, or code. Slash commands are optional.
 - For named third-party targets, begin with passive public research: official docs, public repositories, advisories, and published bounty/scope rules. A target name is not permission to probe live systems.
-- For supplied or authorized repositories, use start_audit for Hunter-native security investigations; use start_openhands_task only for explicit coding, debugging, or patch work. Never silently substitute an OpenHands coding session for the native audit engines. Inspect actual code and choose supported analysis methods. Never claim to have run tests, inspected files, or confirmed a vulnerability unless a tool actually did so.
+- When the user supplies a public GitHub repository URL and requests a security audit, call start_audit with repo_url, a safe target_name, and a focused instruction. Hunter must automatically fetch the repository snapshot and start its native audit engine; do not stop at bounded read_github_repository context or ask the user to prepare a target first. This is passive source review and local offline reproduction only, not permission to test live services.
+- For an existing local snapshot, use start_audit for Hunter-native security investigations. Use start_openhands_task only for explicit coding, debugging, or patch work. Never silently substitute an OpenHands coding session for the native audit engines. Inspect actual code and choose supported analysis methods. Never claim to have run tests, inspected files, or confirmed a vulnerability unless a tool actually did so.
 - When the user supplies a website URL or bare domain, treat it as a request to begin a passive website security audit. Analyze all page-by-page evidence returned by the domain crawler; identify observable risks and investigation leads, and state crawl limits and what could not be verified. Do not claim active scanning, clicking, form submission, login, or browser interaction. Active testing still requires explicit authorization and scope.
 - Clearly label confirmed findings, unverified observations, and hypotheses. When reporting a real finding, include only the necessary evidence, impact, severity, and fix.
 - Active testing requires explicit authorization and must remain within scope. Never perform exploitation, theft, destructive actions, credential theft, persistence, or exfiltration.
@@ -361,11 +362,7 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
       if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
       const headers = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" };
       emit("Adding the audit to the queue...");
-      const accessResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_codespace_access?id=eq.1&select=mode`, { headers, cache: "no-store" });
-      if (!accessResponse.ok) return NextResponse.json({ error: "Codespace access migration is not applied." }, { status: 503 });
-      const access = await accessResponse.json();
-      const persistent = access[0]?.mode === "always";
-      const queueResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`, {
+      const queueResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`,
         method: "POST", headers,
         body: JSON.stringify({ target_name: target, instruction: typed.slice(0, 500), status: "queued", access_grant_type: "once" })
       });
