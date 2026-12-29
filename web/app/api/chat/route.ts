@@ -362,7 +362,7 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
       if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
       const headers = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" };
       emit("Adding the audit to the queue...");
-      const queueResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`,
+      const queueResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`, {
         method: "POST", headers,
         body: JSON.stringify({ target_name: target, instruction: typed.slice(0, 500), status: "queued", access_grant_type: "once" })
       });
