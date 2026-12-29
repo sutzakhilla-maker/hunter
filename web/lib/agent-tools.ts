@@ -140,7 +140,13 @@ const catalog = [
   { name: "read_github_repository", purpose: "Read public GitHub source and documentation.", boundary: "No code execution; repository visibility is not testing authorization." }
 ];
 
-async function execute(name: string, raw: string, emit: Emit, conversationId?: string) {
+/** Refuses to act on a job that was not started from this chat. */
+async function requireOwnJob(jobId: string, conversationId?: string) {
+  const jobs = conversationId ? await memoryDb("hunter_jobs", "GET", "?id=eq." + encodeURIComponent(jobId) + "&select=conversation_id") : [];
+  if (!jobs.length || jobs[0].conversation_id !== conversationId) throw new Error("Hunter job not found in this conversation.");
+}
+
+async function execute(name: string, raw: string, emit: Emit, conversationId?: string, created: string[] = []) {
   let args: Record<string, unknown>;
   try { args = JSON.parse(raw || "{}"); }
   catch { throw new Error("Tool arguments were not valid JSON."); }
@@ -175,6 +181,7 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
   if (name === "send_openhands_message") {
     const id = args.job_id, message = args.message;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof message !== "string" || !message.trim() || message.length > 4000) throw new Error("Invalid OpenHands message.");
+    await requireOwnJob(id, conversationId);
     const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=status");
     if (!rows.length || !["running", "paused"].includes(rows[0].status)) throw new Error("No active OpenHands session for this job.");
     const messageId = crypto.randomUUID();
@@ -184,6 +191,7 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
   if (name === "openhands_terminal") {
     const id = args.job_id, command = args.command;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof command !== "string" || !command.trim() || command.length > 2000) throw new Error("Invalid terminal request.");
+    await requireOwnJob(id, conversationId);
     const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=status");
     if (!rows.length || rows[0].status !== "paused") throw new Error("Pause the live OpenHands agent before using its terminal.");
     const requestId = crypto.randomUUID();
@@ -214,8 +222,9 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
     if (instruction.length > 500) throw new Error("The command is too long for one job.");
     const access = await memoryDb("hunter_codespace_access", "GET", "?id=eq.1&select=mode");
     if (access[0]?.mode !== "always") throw new Error("Enable Allow always in the workspace header before running in Daytona.");
-    const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: target, instruction, status: "queued", access_grant_type: "always" });
+    const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: target, instruction, status: "queued", access_grant_type: "always", conversation_id: conversationId ?? null });
     if (!rows[0]?.id) throw new Error("The Daytona run could not be queued.");
+    created.push(rows[0].id);
     emit("Queued Daytona run " + rows[0].id + " for targets/" + target + ".");
     return { job_id: rows[0].id, status: "queued", note: "Wake the Codespace if it is asleep. Read the result with read_job_evidence." };
   }
@@ -237,10 +246,12 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
       target_name: target,
       instruction: "OpenHands: " + instruction.trim(),
       status: "queued",
-      access_grant_type: "always"
+      access_grant_type: "always",
+      conversation_id: conversationId ?? null
     });
     const job = rows[0];
     if (!job?.id) throw new Error("The OpenHands task could not be added to the Codespace queue.");
+    created.push(job.id);
     emit("Queued explicit OpenHands task " + job.id + " for targets/" + target + ".");
     return { job_id: job.id, target, status: "queued",
       execution: "The Codespaces worker will launch the isolated OpenHands coding workspace.",
@@ -267,10 +278,12 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
       target_name: target,
       instruction: instruction.trim(),
       status: "queued",
-      access_grant_type: "always"
+      access_grant_type: "always",
+      conversation_id: conversationId ?? null
     });
     const job = rows[0];
     if (!job?.id) throw new Error("The audit could not be added to the Codespace queue.");
+    created.push(job.id);
     emit("Queued Hunter audit " + job.id + " for targets/" + target + ".");
     return {
       job_id: job.id,
@@ -458,7 +471,8 @@ export async function runAgentToolLoop(
   emit: Emit,
   maxRounds = 4,
   signal?: AbortSignal,
-  conversationId?: string
+  conversationId?: string,
+  created: string[] = []
 ): Promise<string> {
   const complete = modelCaller(emit, signal);
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
@@ -503,7 +517,9 @@ export async function runAgentToolLoop(
           } else {
             emit("Action passed the intent and authorization check.");
             emit("Executing discovered tool: " + name);
-            result = await execute(name, rawArgs, emit, conversationId);
+            // A tool that fails after approval reports its own error, not an intent-check failure.
+            try { result = await execute(name, rawArgs, emit, conversationId, created); }
+            catch (error) { result = { error: error instanceof Error ? error.message : "Tool execution failed." }; }
           }
         } catch (error) {
           result = { error: "Action blocked because its independent intent check could not complete: " + (error instanceof Error ? error.message : "unknown evaluator error") };
