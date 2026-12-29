@@ -73,6 +73,18 @@ const definitions = [
   },
   {
     type: "function",
+    function: { name: "write_code", description: "Write, run and fix code for the user's own request in a fresh disposable workspace. No prepared repository is needed.", parameters: { type: "object", properties: { task: { type: "string", minLength: 5, maxLength: 400 } }, required: ["task"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "improve_self", description: "Add a feature to Hunter or fix Hunter's own code. The result is a pull request for the owner to review; nothing is merged. Use only when the user asks to change Hunter.", parameters: { type: "object", properties: { task: { type: "string", minLength: 5, maxLength: 400 } }, required: ["task"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "practise_coding", description: "Learn a coding skill by solving an exercise with tests and saving short takeaways. Use when the user asks Hunter to learn or practise.", parameters: { type: "object", properties: { task: { type: "string", minLength: 5, maxLength: 400 } }, required: ["task"], additionalProperties: false } }
+  },
+  {
+    type: "function",
     function: { name: "start_openhands_task", description: "Queue an OpenHands task in the prepared local repository snapshot for interactive repository investigation, debugging, implementation, or testing when useful. Hunter may select this worker as part of its plan; it is not the default security-audit engine. Requires the configured Codespace job grant.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
   },
   {
@@ -146,6 +158,9 @@ const catalog = [
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "start_audit", purpose: "Queue a Hunter-native audit for a local snapshot or public GitHub repository.", boundary: "Hunter fetches public source without running it. The per-job grant is for Hunter's own worker only; live-target testing still needs explicit authorization and scope." },
+  { name: "write_code", purpose: "Write, run and fix code for a request.", boundary: "Fresh disposable workspace." },
+  { name: "improve_self", purpose: "Add a feature or fix to Hunter itself.", boundary: "Opens a pull request; never merges." },
+  { name: "practise_coding", purpose: "Practise a coding skill and keep takeaways.", boundary: "Fresh disposable workspace." },
   { name: "start_openhands_task", purpose: "Queue an OpenHands investigation, debugging, implementation or test task.", boundary: "Requires a prepared local snapshot. The agent workspace receives no infrastructure credentials; the trusted supervisor retains only the Supabase session-control access it needs." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Jobs from the same conversation only; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Jobs from the same conversation only." },
@@ -248,6 +263,19 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
     try { workerWake = await wakeCodespace(); }
     catch (error) { workerWake = "Queued; Codespace wake needs attention: " + (error instanceof Error ? error.message : "unknown error"); }
     return { job_id: rows[0].id, status: "queued", worker: workerWake, note: "Read the result with read_job_evidence. Daytona executes only in a disposable no-network sandbox." };
+  }
+
+  if (name === "write_code" || name === "improve_self" || name === "practise_coding") {
+    const task = typeof args.task === "string" ? args.task.trim() : "";
+    if (task.length < 5 || task.length > 400) throw new Error("Describe the coding task in 5 to 400 characters.");
+    const target = name === "improve_self" ? "hunter-self" : "training";
+    const prefix = { write_code: "CODE ", improve_self: "REPAIR OpenHands: make this change to Hunter and add a test: ", practise_coding: "TRAIN OpenHands: " }[name];
+    const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: target, instruction: prefix + task, status: "queued", access_grant_type: "once", conversation_id: conversationId ?? null });
+    if (!rows[0]?.id) throw new Error("The coding job could not be queued.");
+    created.push(rows[0].id);
+    emit("Queued coding job " + rows[0].id + ".");
+    try { await wakeCodespace(); } catch { /* The job stays queued. */ }
+    return { job_id: rows[0].id, status: "queued", note: "Queued, not finished. Read the result with inspect_job_session." };
   }
 
   if (name === "start_openhands_task") {

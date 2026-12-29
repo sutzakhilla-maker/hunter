@@ -9,6 +9,7 @@ from daytona_verify import replay_final_reproduction
 import artifacts
 import lessons
 import approvals
+import updater
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = os.environ["SUPABASE_URL"].rstrip("/")
@@ -355,6 +356,10 @@ def run_job(job, on_progress=None):
         if job.get("grant") != "once" or name != "training":
             return "rejected", "Training needs a fresh Allow once approval."
         return train(job, instruction.split(":", 1)[-1].strip(), on_progress)
+    if instruction.startswith("CODE "):
+        if job.get("grant") != "once" or name != "training":
+            return "rejected", "Coding needs a fresh Allow once approval."
+        return write_code(job, instruction[5:].strip(), on_progress)
     is_self = name == "hunter-self"
     target = ROOT if is_self else ROOT / "targets" / name
     if not is_self and not target.is_dir():
@@ -469,8 +474,8 @@ def run_daytona(job, target, command):
         print("Supabase evidence persistence failed:", str(exc)[:300])
     return ("done" if result.get("status") == "executed" else "failed"), text
 
-def train(job, topic, on_progress=None):
-    """Practise in an empty, disposable workspace and keep what was learned."""
+def run_scratch(job, task, on_progress=None):
+    """Run a coding task in an empty, disposable workspace. Returns (code, output, timed_out, steps)."""
     target = ROOT / "runs" / ("training-" + str(job["id"])[:8])
     target.mkdir(parents=True, exist_ok=True)
     (target / "README.md").write_text("Practice workspace.\n")
@@ -485,11 +490,27 @@ def train(job, topic, on_progress=None):
             except (OSError, ValueError) as exc:
                 print("Progress update failed:", exc)
 
+    code, output, timed_out = stream([sys.executable, "engine/openhands_task.py", str(target), task, str(job["id"])],
+                                     on_step, 3600, None, pause_process=False)
+    return code, output, timed_out, steps
+
+def write_code(job, request, on_progress=None):
+    """Write and run the requested code, and return it with the answer."""
+    task = (f"{request}\n\nWrite the code in this workspace, run it, and fix what fails. "
+            "Report what you ran and what it printed.")
+    code, output, timed_out, steps = run_scratch(job, task, on_progress)
+    if timed_out or code:
+        return "failed", with_activity("The coding task did not finish.\n" + output[-3000:], steps)
+    patches = re.findall(r"^Patch: (runs/openhands-[\d-]+/openhands\.patch)$", output, re.M)
+    written = "\n\n## Code\n" + (ROOT / patches[-1]).read_text()[:60000] if patches else ""
+    return "done", with_activity(output[-15000:] + written, steps)
+
+def train(job, topic, on_progress=None):
+    """Practise in an empty, disposable workspace and keep what was learned."""
     task = (f"Practise this coding skill: {topic}. Invent your own small but challenging exercise, write tests "
             "first, solve it, run the tests, and improve from what they show. Finish with up to 3 lines that "
             "each start 'TAKEAWAY: ' and state in at most 5 words something you verified by running code.")
-    code, output, timed_out = stream([sys.executable, "engine/openhands_task.py", str(target), task, str(job["id"])],
-                                     on_step, 3600, None, pause_process=False)
+    code, output, timed_out, steps = run_scratch(job, task, on_progress)
     if timed_out or code:
         return "failed", with_activity("Training did not finish.\n" + output[-3000:], steps)
     takeaways = list(dict.fromkeys(re.findall(r"^TAKEAWAY: (.{10,500})$", output, re.M)))[-3:]
@@ -570,6 +591,8 @@ if __name__ == "__main__":
     print("Worker waiting for approved jobs. Ctrl+C to stop.")
     while True:
         try:
-            if not once(): time.sleep(10)
+            if not once():
+                updater.maybe_update(api)
+                time.sleep(10)
         except (OSError, ValueError) as exc:
             print("Queue error:", exc); time.sleep(30)
