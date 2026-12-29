@@ -28,3 +28,9 @@
 
 /* The pause beside the message box controls the task, so the card buttons are hidden. */
 .jobControls{display:none!important}
+
+/* Composer: neutral + button (no blue) and Send pinned to the right corner. */
+.composer .composerEntry{flex:1 1 auto;min-width:0}
+.composer .composeActions{margin-left:auto}
+.composer .attachControl .attachPlus{background:rgba(255,255,255,.09)!important;border:1px solid rgba(190,205,225,.22)!important;color:#f1f4fa!important}
+.composer .attachControl .attachPlus:hover{background:rgba(255,255,255,.16)!important}
