@@ -179,13 +179,13 @@ export default function Home() {
   /** Reads a saved run until it ends. Bounded, and never re-sends the request. */
   async function followRun(runId: string, stop: () => boolean): Promise<{ state: "completed" | "ended" | "missing"; saved?: any }> {
     let saved: any, failures = 0, wait = 2000;
-    const deadline = Date.now() + 150000;
+    const deadline = Date.now() + 270000;
     while (!stop() && Date.now() < deadline) {
       const res = await fetch("/api/chat-runs?id=" + runId, { cache: "no-store" }).catch(() => null);
       if (res?.ok) {
         saved = await res.json(); failures = 0;
         if (saved.status === "completed") return { state: "completed", saved };
-        const stale = Date.now() - Date.parse(saved.updated_at || "") > 90000;
+        const stale = Date.now() - Date.parse(saved.updated_at || "") > 240000;
         if (saved.status !== "running" || stale) return { state: "ended", saved };
       } else if (res?.status === 404 || ++failures >= 3) break;
       await new Promise(resolve => setTimeout(resolve, wait));
