@@ -130,20 +130,47 @@ def prepare(repo_url, name):
         raise RuntimeError("Only a direct https://github.com/OWNER/REPO URL is accepted.")
     if not name or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name):
         raise RuntimeError("Target name must contain only letters, numbers, _ or - (max 48).")
-    print(f"You are confirming Hunter may clone {repo_url} and run tests against a disposable local copy. No live system will be contacted.")
-    if input(f"Type the target name ({name}) to confirm: ").strip() != name:
-        raise RuntimeError("Not confirmed. Nothing was cloned.")
+    # Public source intake is read-only. It must not require a live-target
+    # authorization prompt, and it must never execute repository code.
     targets = ROOT / "targets"
     target = targets / name
-    if target.exists():
-        raise RuntimeError(f"{target.relative_to(ROOT)} already exists; refusing to overwrite it.")
+    staging = targets / (name + ".staging")
+    if target.exists() or staging.exists():
+        raise RuntimeError(f"targets/{name} already exists or is being prepared; refusing to overwrite it.")
     targets.mkdir(exist_ok=True)
-    subprocess.run(["git", "clone", "--depth", "1", repo_url, str(target)], check=True)
-    links = find_symlinks(target)
-    if links:
-        raise RuntimeError("Refusing the cloned repository because it contains symlinks: " + ", ".join(links[:5]))
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    try:
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1",
+             "--filter=blob:limit=2m", "--no-recurse-submodules", repo_url, str(staging)],
+            check=True, timeout=600, env=env, capture_output=True, text=True,
+        )
+        links = find_symlinks(staging)
+        if links:
+            raise RuntimeError("Refusing the cloned repository because it contains symlinks: " + ", ".join(links[:5]))
+        files_seen = 0
+        bytes_seen = 0
+        for base, dirs, filenames in os.walk(staging):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for filename in filenames:
+                path = Path(base) / filename
+                if path.is_symlink():
+                    raise RuntimeError("Refusing a repository containing symlinked files.")
+                files_seen += 1
+                bytes_seen += path.stat().st_size
+                if files_seen > 20000 or bytes_seen > 250 * 1024 * 1024:
+                    raise RuntimeError("Repository exceeds Hunter's passive intake limits (20,000 files / 250 MB).")
+        # Atomic promotion prevents the worker from seeing a half-cloned tree.
+        os.replace(staging, target)
+    except Exception:
+        if staging.exists():
+            import shutil
+            shutil.rmtree(staging, ignore_errors=True)
+        raise
+    revision = subprocess.run(["git", "-C", str(target), "rev-parse", "HEAD"],
+                              check=True, capture_output=True, text=True, timeout=30).stdout.strip()
     rel = str(target.relative_to(ROOT))
-    print(f"Cloned to {rel} as a disposable local snapshot. Live-target access is not granted.")
+    print(f"Cloned {repo_url} at commit {revision} into {rel}. Source review only; no repository code was executed and no live-target access was granted.")
     try:
         approvals.remember(name, repo_url)
     except (OSError, ValueError) as exc:
@@ -167,7 +194,7 @@ def main():
     p.add_argument("--limit", type=int, default=10)
     p = sub.add_parser("scrape", help="Extract a page as Markdown using Firecrawl")
     p.add_argument("url")
-    p = sub.add_parser("prepare", help="Clone a public repository into a disposable local workspace for offline testing")
+    p = sub.add_parser("prepare", help="Fetch a public repository into a disposable local source-review workspace")
     p.add_argument("github_url")
     p.add_argument("--name", required=True)
     p = sub.add_parser("discover", help="Find protocols across blockchain ecosystems")

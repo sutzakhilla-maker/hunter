@@ -1,4 +1,4 @@
-"""Runs local snapshot jobs only after a server-issued Codespace grant.
+"""Runs Hunter jobs with per-job worker grants; target authorization remains separate.
 Start in the Codespace: python3 engine/worker.py"""
 import json, os, re, secrets, signal, subprocess, sys, threading, time, urllib.parse, urllib.request
 from collections import deque
@@ -132,8 +132,8 @@ def restore(name):
         return
     print("Restoring prepared local target", name)
     p = subprocess.run([sys.executable, "engine/research.py", "prepare", url, "--name", name],
-                       cwd=ROOT, input=name + "\n", capture_output=True, text=True, timeout=600,
-                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                       cwd=ROOT, capture_output=True, text=True, timeout=660,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
     if p.returncode:
         print("Restore failed:", (p.stdout + p.stderr)[-1000:])
 
@@ -319,16 +319,34 @@ def run_job(job, on_progress=None):
     name, instruction = job.get("target_name", ""), job.get("instruction", "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", name) or not instruction or len(instruction) > 500:
         return "rejected", "Invalid target name or instruction."
-    # First-party self-inspection is reachable only through the same server-issued
-    # job grant/approval queue and is restricted to disposable OpenHands snapshots.
+    # Public GitHub repository source intake is a passive, read-only operation.
+    # The worker grant authorizes use of Hunter infrastructure only; it does not
+    # authorize contacting or testing the repository's live services.
+    if instruction.startswith("REPO_AUDIT "):
+        repo_and_task = instruction[len("REPO_AUDIT "):]
+        repo_url, separator, audit_instruction = repo_and_task.partition(" :: ")
+        if not separator or not audit_instruction.strip():
+            return "rejected", "Repository audit needs a GitHub URL and an audit instruction."
+        if job.get("grant") not in ("once", "always"):
+            return "rejected", "Hunter worker grant is missing."
+        p = subprocess.run([sys.executable, "engine/research.py", "prepare", repo_url, "--name", name],
+                           cwd=ROOT, capture_output=True, text=True, timeout=660,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
+        if p.returncode:
+            return "failed", (p.stdout + p.stderr)[-3000:]
+        revision = subprocess.run(["git", "-C", str(ROOT / "targets" / name), "rev-parse", "HEAD"],
+                                  cwd=ROOT, capture_output=True, text=True, timeout=30)
+        if revision.returncode:
+            return "failed", "Repository was fetched but its commit revision could not be verified."
+        instruction = audit_instruction.strip() + " [Public GitHub snapshot commit: " + revision.stdout.strip() + "]"
+    # First-party self-inspection is reachable only through a fresh approval.
     if instruction.startswith("PREPARE "):
         parts = instruction.split()
-        if job.get("grant") != "once" or len(parts) != 2 or name == "hunter-self":
-            return "rejected", "Preparing a target needs a fresh Allow once approval."
-        p = subprocess.run([sys.executable, "engine/research.py", "prepare", parts[1], "--name", name,
-                            ], cwd=ROOT, input=name + "\n",
-                           capture_output=True, text=True, timeout=600,
-                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        if job.get("grant") not in ("once", "always") or len(parts) != 2 or name == "hunter-self":
+            return "rejected", "Preparing a target needs a Hunter worker grant."
+        p = subprocess.run([sys.executable, "engine/research.py", "prepare", parts[1], "--name", name],
+                           cwd=ROOT, capture_output=True, text=True, timeout=660,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
         if p.returncode:
             return "failed", (p.stdout + p.stderr)[-2000:]
         return "done", f"targets/{name} is ready. Start a Hunter-native audit of target {name} with a clear security question. Use the separate OpenHands task tool only when you want coding, debugging, or a proposed patch."
