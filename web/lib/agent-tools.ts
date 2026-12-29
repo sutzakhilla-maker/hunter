@@ -526,6 +526,7 @@ export async function runAgentToolLoop(
   conversationId?: string,
   created: string[] = []
 ): Promise<string> {
+  const seen = new Set<string>();
   const complete = modelCaller(emit, signal);
   const history: ChatMessage[] = [{ role: "system", content: system }, ...messages];
   let calls = 0;
@@ -564,7 +565,13 @@ export async function runAgentToolLoop(
         // The model has already interpreted the user's request and selected this
         // registered tool. Execute it directly; tool implementations enforce
         // their own input, ownership, and authorization invariants.
-        result = await execute(name, rawArgs, emit, conversationId, created);
+        const key = name + rawArgs;
+        if (seen.has(key)) {
+          result = { note: "Already ran with these arguments this turn. Do a different step or answer now." };
+        } else {
+          seen.add(key);
+          result = await execute(name, rawArgs, emit, conversationId, created);
+        }
       } catch (error) {
         result = { error: error instanceof Error ? error.message : "Tool execution failed." };
       }
