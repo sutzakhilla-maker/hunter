@@ -39,22 +39,33 @@ function parseGithub(input: string): GithubRepo {
   return { owner, repo, ref, subpath };
 }
 
-function headers(): HeadersInit {
+function headers(includeToken = true): HeadersInit {
   const h: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "Hunter-Repository-Reader"
   };
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-  if (token) h.Authorization = "Bearer " + token;
+  if (includeToken && token) h.Authorization = "Bearer " + token;
   return h;
 }
 
+/** Retry public GitHub reads anonymously when a configured token is stale or invalid. */
+async function githubResponse(url: string) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const options = { cache: "no-store" as RequestCache, signal: AbortSignal.timeout(18000) };
+  let response = await fetch(url, { ...options, headers: headers() });
+  if (response.status === 401 && token) {
+    response = await fetch(url, { ...options, headers: headers(false) });
+  }
+  return response;
+}
+
 async function githubJson(url: string) {
-  const response = await fetch(url, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(18000) });
+  const response = await githubResponse(url);
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 300);
-    throw new Error(`GitHub API returned ${response.status}: ${detail}`);
+    throw new Error(`GitHub API returned ${response.status}: ${detail}. Confirm the repository is public or GH_TOKEN has read access.`);
   }
   return response.json();
 }
@@ -84,7 +95,7 @@ function numbered(content: string) {
 
 async function readBlob(owner: string, repo: string, ref: string, file: GithubFile): Promise<string | null> {
   const url = `${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${file.path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(ref)}`;
-  const response = await fetch(url, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(18000) });
+  const response = await githubResponse(url);
   if (!response.ok) return null;
   const data = await response.json();
   if (data.type !== "file" || typeof data.content !== "string") return null;
