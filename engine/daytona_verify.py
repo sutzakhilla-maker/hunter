@@ -45,6 +45,21 @@ def _safe_member(path: Path) -> bool:
         return False
     return True
 
+def _build_output(root: Path, rel: Path) -> bool:
+    """Local caches and Cargo build folders are rebuilt in the sandbox, so don't upload them."""
+    if rel.parts[0] == ".h":
+        return True
+    return any(part == "target" and (root.joinpath(*rel.parts[:i]) / "Cargo.toml").is_file()
+               for i, part in enumerate(rel.parts))
+
+
+def _offline_argv(argv: list[str]) -> list[str]:
+    """A login shell resets PATH and hides the image's toolchains, so use a plain one."""
+    if len(argv) == 3 and argv[:2] == ["bash", "-lc"]:
+        return ["bash", "-c", "export CARGO_NET_OFFLINE=true; " + argv[2]]
+    return argv
+
+
 def classify_replay_execution(result: dict) -> str:
     """A command launch is not a valid replay if the toolchain/setup never ran."""
     combined_output = (str(result.get("stdout", "")) + "\\n" + str(result.get("stderr", ""))).lower()
@@ -93,7 +108,7 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
         with tarfile.open(archive_path, "w:gz") as archive:
             for path in sorted(root.rglob("*")):
                 rel = path.relative_to(root)
-                if not _safe_member(rel) or path.is_symlink():
+                if not _safe_member(rel) or _build_output(root, rel) or path.is_symlink():
                     continue
                 if path.is_dir():
                     archive.add(path, arcname=rel.as_posix(), recursive=False)
@@ -112,7 +127,7 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
                     archive.add(path, arcname=rel.as_posix(), recursive=False)
         if archive_path.stat().st_size > MAX_ARCHIVE_BYTES:
             raise ValueError("Prepared replay snapshot exceeds Daytona's 50 MB upload limit.")
-        result = run_simulation(archive_path, argv, job_id, timeout)
+        result = run_simulation(archive_path, _offline_argv(argv), job_id, timeout)
         result["target_digest"] = digest.hexdigest()
         result["status"] = classify_replay_execution(result)
         if result["status"] == "inconclusive":
