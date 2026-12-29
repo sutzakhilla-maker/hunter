@@ -9,6 +9,7 @@ from guard import find_symlinks, is_anchor
 import lessons as taught
 import artifacts, codemap, solver
 from sandbox import docker
+from test_deps import missing_dev_deps
 from llm_config import chat_config, complete, parse_json
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,8 +103,9 @@ def main():
 
     print("Preparing (downloads dependencies, network on)...")
     progress("Installing dependencies and building the program...")
-    have = toml.get("dev-dependencies", {})
-    missing = [d for d in ("litesvm", "solana-sdk") if d not in have]
+    root_manifest = target / "Cargo.toml"
+    workspace = tomllib.loads(root_manifest.read_text()) if root_manifest.is_file() else {}
+    missing = missing_dev_deps(toml, workspace)
     add = f"cargo add -p {pkg} --dev {' '.join(missing)} && " if missing else ""
     # Fetch packages before running any repository build scripts. The networked
     # phase only edits dependency metadata and downloads sources; target code is
