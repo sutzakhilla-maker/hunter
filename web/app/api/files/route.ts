@@ -45,8 +45,10 @@ async function extractText(bytes: Buffer, mime: string): Promise<string> {
     finally { clearTimeout(timer); }
   }
   if (mime === "application/pdf") {
-    const pdfParse = (await import("pdf-parse")).default;
-    const result = await pdfParse(bytes, { max: 80 });
+    // The package root runs a self-test when imported like this, so load the library file.
+    const pdfParse = (await import("pdf-parse/lib/pdf-parse.js")).default;
+    // The bundled PDF reader misreads Node Buffers that share memory, so give it its own copy.
+    const result = await pdfParse(new Uint8Array(bytes) as Buffer, { max: 80 });
     return String(result.text || "").slice(0, MAX_TEXT);
   }
   if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
