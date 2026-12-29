@@ -119,19 +119,19 @@ const definitions = [
 
 const catalog = [
   { name: "read_stored_files", purpose: "Read saved run files from private Blob.", boundary: "Read-only; runs/ and hunter/war-room/ only." },
-  { name: "read_job_evidence", purpose: "Read a job's stored evidence from Supabase.", boundary: "Read-only." },
+  { name: "read_job_evidence", purpose: "Read a job's stored evidence from Supabase.", boundary: "Read-only; jobs from the same conversation only." },
   { name: "read_learning", purpose: "Search learning records in Neon.", boundary: "Read-only." },
   { name: "wake_codespace", purpose: "Start Hunter's own Codespace.", boundary: "Only the Hunter repository's Codespace." },
   { name: "run_in_daytona", purpose: "Run a command on a prepared snapshot in Daytona.", boundary: "Requires Allow always; sandbox has no network and no credentials." },
   { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
   { name: "send_job_message", purpose: "Queue an instruction for a paused native Hunter audit and apply it at the next checkpoint after resume.", boundary: "Paused native jobs in the same conversation only; 4,000-character limit." },
-  { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Reads only a Hunter-owned authorised job session." },
+  { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Jobs from the same conversation only." },
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "start_audit", purpose: "Queue a Hunter-native audit in the Codespaces worker for a prepared local target.", boundary: "Requires a Codespace job grant and prepared local snapshot. The worker selects the ecosystem audit engine; live-target interaction is not implicitly authorized." },
   { name: "start_openhands_task", purpose: "Queue an explicit OpenHands coding or debugging task.", boundary: "Requires a Codespace job grant and prepared local snapshot. The agent workspace receives no infrastructure credentials; the trusted supervisor retains only the Supabase session-control access it needs." },
-  { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Reads one job; no shell access." },
-  { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Controls Hunter-managed jobs only." },
+  { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Jobs from the same conversation only; no shell access." },
+  { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Jobs from the same conversation only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
   { name: "research_public_web", purpose: "Search and compare public sources.", boundary: "Read-only browsing." },
   { name: "inspect_public_website", purpose: "Passively crawl public website pages.", boundary: "No authentication, form submission, clicking, or active probing." },
@@ -155,6 +155,8 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
   if (name === "inspect_openhands_session") {
     const id = args.job_id;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    // Jobs started during this request are not linked to a new chat until it is saved.
+    if (!created.includes(id)) await requireOwnJob(id, conversationId);
     const rows = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=job_id,conversation_id,status,events,updated_at");
     if (!rows.length) throw new Error("No live OpenHands session exists for this job.");
     return rows[0];
@@ -209,6 +211,7 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
   if (name === "read_job_evidence") {
     const id = args.job_id;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    if (!created.includes(id)) await requireOwnJob(id, conversationId);
     return await readJobEvidence(id);
   }
   if (name === "read_learning") return await readLearning(typeof args.query === "string" ? args.query : "");
@@ -301,6 +304,7 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
   if (name === "inspect_job_session") {
     const id = args.job_id;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid job ID.");
+    if (!created.includes(id)) await requireOwnJob(id, conversationId);
     const rows = await memoryDb("hunter_jobs", "GET", `?id=eq.${encodeURIComponent(id)}&select=id,target_name,status,result,created_at`);
     if (!rows.length) throw new Error("Job not found.");
     const row = rows[0];
@@ -309,6 +313,7 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
   if (name === "control_job") {
     const id = args.job_id, action = args.action;
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || !["pause", "resume", "stop"].includes(String(action))) throw new Error("Invalid job control request.");
+    if (!created.includes(id)) await requireOwnJob(id, conversationId);
     const rows = await memoryDb("hunter_jobs", "GET", `?id=eq.${encodeURIComponent(id)}&select=id,status`);
     if (!rows.length) throw new Error("Job not found.");
     const current = rows[0].status;
@@ -526,7 +531,7 @@ export async function runAgentToolLoop(
         }
       } else {
         emit("Executing discovered tool: " + name);
-        try { result = await execute(name, rawArgs, emit); }
+        try { result = await execute(name, rawArgs, emit, conversationId, created); }
         catch (error) { result = { error: error instanceof Error ? error.message : "Tool execution failed." }; }
       }
       const serialized = typeof result === "string" ? result : JSON.stringify(result);
@@ -540,3 +545,4 @@ export async function runAgentToolLoop(
   if (typeof content !== "string") throw new Error("Hunter returned an empty final response.");
   return content;
 }
+
