@@ -5,6 +5,8 @@ from collections import deque
 from pathlib import Path
 from guard import find_symlinks
 from repair import open_pr
+from daytona_verify import replay_final_reproduction
+import artifacts
 import lessons
 import approvals
 
@@ -357,6 +359,11 @@ def run_job(job, on_progress=None):
             except (OSError, ValueError) as exc:
                 print("Progress update failed:", exc)
 
+    if instruction.startswith("DAYTONA "):
+        if is_self:
+            return "rejected", "Daytona runs use prepared targets only."
+        return run_daytona(job, target, instruction[8:])
+
     repairing = is_self and instruction.startswith("REPAIR ")
     if repairing and job.get("grant") != "once":
         return "rejected", "Self-repair needs a fresh Allow once approval."
@@ -418,6 +425,30 @@ def run_job(job, on_progress=None):
     except Exception as exc:
         print("Supabase evidence persistence failed; local/Blob evidence retained:", str(exc)[:300])
     return "done", with_activity(report_text, steps)
+
+def run_daytona(job, target, command):
+    """Run an owner-requested command on a sanitized snapshot in a no-network Daytona sandbox."""
+    try:
+        argv = json.loads(command)
+    except ValueError:
+        return "rejected", "The Daytona command must be a JSON list of arguments."
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) and a for a in argv):
+        return "rejected", "The Daytona command must be a JSON list of arguments."
+    run_dir = ROOT / "runs" / ("daytona-" + str(job["id"]))
+    result = replay_final_reproduction(target, argv, job_id=str(job["id"]), run_dir=run_dir)
+    report = run_dir / "report.md"
+    text = "\n".join(["# Daytona run", "", "Status: " + str(result.get("status")),
+                      "Exit code: " + str(result.get("exit_code")),
+                      "Detail: " + str(result.get("error") or result.get("reason") or "none"),
+                      "", "## stdout", str(result.get("stdout", ""))[-8000:],
+                      "", "## stderr", str(result.get("stderr", ""))[-8000:]])
+    report.write_text(text)
+    artifacts.save(run_dir)
+    try:
+        persist_run_evidence(job, str(report.relative_to(ROOT)), text)
+    except Exception as exc:
+        print("Supabase evidence persistence failed:", str(exc)[:300])
+    return ("done" if result.get("status") == "executed" else "failed"), text
 
 def train(job, topic, on_progress=None):
     """Practise in an empty, disposable workspace and keep what was learned."""
