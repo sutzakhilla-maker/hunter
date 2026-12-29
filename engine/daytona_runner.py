@@ -59,6 +59,23 @@ def validate_source_archive(path: Path) -> None:
                 raise ValueError("Daytona source archive expands beyond the 250 MB safety limit.")
 
 
+def network_policy_is_verified(policy: Any) -> bool:
+    """Return true only when Daytona confirms the requested policy is fully applied."""
+    desired = getattr(policy, "desired", None)
+    applied = getattr(policy, "applied", None)
+    desired_revision = getattr(policy, "desired_revision", None)
+    applied_revision = getattr(policy, "applied_revision", None)
+    return (
+        getattr(policy, "status", None) == "applied"
+        and desired is not None
+        and getattr(desired, "block_all", False) is True
+        and applied is not None
+        and getattr(applied, "block_all", False) is True
+        and desired_revision is not None
+        and applied_revision == desired_revision
+    )
+
+
 def validate_argv(argv: list[str]) -> list[str]:
     if not isinstance(argv, list) or not argv or len(argv) > 32:
         raise ValueError("Daytona command must be a non-empty argv list (maximum 32 arguments).")
@@ -130,15 +147,16 @@ def run_simulation(source_archive: str | Path, argv: list[str], job_id: str,
         verified_policy = None
         while time.monotonic() < policy_deadline:
             policy = sandbox.get_network_policy()
-            applied = getattr(policy, "applied", None)
-            if applied is not None and getattr(applied, "block_all", False) is True:
+            if network_policy_is_verified(policy):
                 verified_policy = policy
                 break
             time.sleep(1)
         if verified_policy is None:
             raise RuntimeError("Daytona did not confirm an applied block-all network policy; simulation was not executed.")
         result["network_policy_verified"] = True
-        result["network_policy_status"] = getattr(verified_policy, "status", None)
+        result["network_policy_status"] = verified_policy.status
+        result["network_policy_desired_revision"] = verified_policy.desired_revision
+        result["network_policy_applied_revision"] = verified_policy.applied_revision
         sandbox.fs.upload_file(str(archive_path), "/tmp/hunter-source.tar.gz")
         unpack = sandbox.exec(
             argv=["bash", "-lc", "mkdir -p /tmp/hunter-project && tar -xzf /tmp/hunter-source.tar.gz -C /tmp/hunter-project"],

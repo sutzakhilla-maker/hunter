@@ -23,8 +23,9 @@ class ArtifactTests(unittest.TestCase):
     def test_uploads_only_reports_and_logs_privately(self):
         calls = []
         with mock.patch.dict(os.environ, {"BLOB_READ_WRITE_TOKEN": "t"}):
-            self.assertEqual(artifacts.save(self.run, lambda p, b, **k: calls.append((p, k["access"]))), 2)
-        self.assertEqual(calls, [("runs/run1/report.md", "private"), ("runs/run1/attacks/a.log", "private")])
+            self.assertEqual(artifacts.save(self.run, lambda p, b, **k: calls.append((p, k["access"]))), 3)
+        self.assertEqual(calls, [("runs/run1/fix_1.patch", "private"), ("runs/run1/report.md", "private"),
+                                 ("runs/run1/attacks/a.log", "private")])
 
     def test_off_without_token_and_survives_failure(self):
         with mock.patch.dict(os.environ, {}, clear=True):

@@ -51,6 +51,7 @@ def poll_job_messages(job_id: str | None) -> list[dict]:
 
 
 def acknowledge_job_messages(message_ids: list[str]) -> None:
+    global _warned
     base = (os.getenv("SUPABASE_URL") or "").rstrip("/")
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
     if not base or not key:

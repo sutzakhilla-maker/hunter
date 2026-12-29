@@ -6,11 +6,38 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engine.daytona_runner import validate_argv, validate_source_archive
+from types import SimpleNamespace
+
+from engine.daytona_runner import network_policy_is_verified, validate_argv, validate_source_archive
 from engine.daytona_verify import _safe_member, classify_replay_execution, learning_note, replay_final_reproduction
 
 
 class DaytonaRunnerValidationTests(unittest.TestCase):
+    def test_firewall_requires_applied_desired_revision(self):
+        applied = SimpleNamespace(block_all=True)
+        desired = SimpleNamespace(block_all=True)
+        valid = SimpleNamespace(
+            status="applied", desired=desired, applied=applied,
+            desired_revision=4, applied_revision=4,
+        )
+        self.assertTrue(network_policy_is_verified(valid))
+
+    def test_firewall_rejects_pending_or_stale_revision(self):
+        applied = SimpleNamespace(block_all=True)
+        desired = SimpleNamespace(block_all=True)
+        cases = (
+            SimpleNamespace(status="pending", desired=desired, applied=applied,
+                            desired_revision=4, applied_revision=3),
+            SimpleNamespace(status="applied", desired=desired, applied=applied,
+                            desired_revision=4, applied_revision=3),
+            SimpleNamespace(status="applied", desired=desired, applied=None,
+                            desired_revision=4, applied_revision=None),
+            SimpleNamespace(status="applied", desired=SimpleNamespace(block_all=False),
+                            applied=applied, desired_revision=4, applied_revision=4),
+        )
+        for policy in cases:
+            with self.subTest(policy=policy):
+                self.assertFalse(network_policy_is_verified(policy))
     def archive(self, member_name="src/main.py", kind="file"):
         tmp = tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False)
         tmp.close()
