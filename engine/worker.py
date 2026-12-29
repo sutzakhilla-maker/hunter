@@ -334,16 +334,19 @@ def run_job(job, on_progress=None):
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
         if p.returncode:
             return "failed", (p.stdout + p.stderr)[-3000:]
-        instruction = audit_instruction.strip()
+        revision = subprocess.run(["git", "-C", str(ROOT / "targets" / name), "rev-parse", "HEAD"],
+                                  cwd=ROOT, capture_output=True, text=True, timeout=30)
+        if revision.returncode:
+            return "failed", "Repository was fetched but its commit revision could not be verified."
+        instruction = audit_instruction.strip() + " [Public GitHub snapshot commit: " + revision.stdout.strip() + "]"
     # First-party self-inspection is reachable only through a fresh approval.
     if instruction.startswith("PREPARE "):
         parts = instruction.split()
         if job.get("grant") not in ("once", "always") or len(parts) != 2 or name == "hunter-self":
             return "rejected", "Preparing a target needs a Hunter worker grant."
-        p = subprocess.run([sys.executable, "engine/research.py", "prepare", parts[1], "--name", name,
-                            ], cwd=ROOT, input=name + "\n",
-                           capture_output=True, text=True, timeout=600,
-                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        p = subprocess.run([sys.executable, "engine/research.py", "prepare", parts[1], "--name", name],
+                           cwd=ROOT, capture_output=True, text=True, timeout=660,
+                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
         if p.returncode:
             return "failed", (p.stdout + p.stderr)[-2000:]
         return "done", f"targets/{name} is ready. Start a Hunter-native audit of target {name} with a clear security question. Use the separate OpenHands task tool only when you want coding, debugging, or a proposed patch."
