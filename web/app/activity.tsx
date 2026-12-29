@@ -181,8 +181,8 @@ export function Thinking({ text, startedAt }: { text: string; startedAt?: number
   return <article className="assistant thinking">
     <AgentAvatar />
     <div className="turn">
-      <Progress title={text || "Thinking..."} steps={steps} since={since} live />
       <div className="bubble typingOnly"><TypingDots /></div>
+      <Progress title={text || "Thinking..."} steps={steps} since={since} live />
     </div>
   </article>;
 }
@@ -197,10 +197,6 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
     return <article className={running ? "assistant thinking" : "assistant"} key={job.id}>
       <AgentAvatar />
       <div className="turn">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>{(working || steps.length > 0) && <Progress title={finished ? "Worked on targets/" + job.target : headline(job)} steps={steps} since={createdAt ? Date.parse(createdAt) : undefined} live={working && job.status !== "paused"} simple />}</div>
-          {!finished && <JobControls id={job.id} status={job.status} />}
-        </div>
         {working ? <div className="bubble typingOnly"><TypingDots /></div> : <div className="bubble">
           <div className="who">HUNTER · targets/{job.target}</div>
           <p className={"activityNow " + job.status}>{headline(job)}</p>
@@ -209,6 +205,10 @@ export function JobActivity({ jobs, stale }: { jobs: Job[]; stale: boolean }) {
           {finished && <p><a href={"/api/evidence?job=" + encodeURIComponent(job.id)} target="_blank" rel="noopener noreferrer">View execution evidence</a></p>}
           <CopyButton label="Copy report" text={["targets/" + job.target, headline(job), job.reason, job.report].filter(Boolean).join("\n\n")} />
         </div>}
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{(working || steps.length > 0) && <Progress title={finished ? "Worked on targets/" + job.target : headline(job)} steps={steps} since={createdAt ? Date.parse(createdAt) : undefined} live={working && job.status !== "paused"} simple />}</div>
+          {!finished && <JobControls id={job.id} status={job.status} />}
+        </div>
         {stale && !finished && <p className="activityNote">Can't reach job status right now. Retrying.</p>}
       </div>
     </article>;
