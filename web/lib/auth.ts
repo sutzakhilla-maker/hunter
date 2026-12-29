@@ -93,28 +93,37 @@ export async function beginSetup() {
   else await db("POST", "", data);
   return { secret, uri: totpUri(secret) };
 }
-async function checkAttempt(r: any) {
+/**
+ * Counts an attempt before the code is checked. The update only matches the counter value that was
+ * read, so parallel guesses cannot share one slot. A correct code resets the counter.
+ */
+async function claimAttempt(r: any) {
   if (r.locked_until && Date.parse(r.locked_until) > Date.now()) throw new Error("Too many incorrect codes. Try again in 15 minutes.");
-}
-async function fail(r: any) {
-  const count = (r.failed_attempts || 0) + 1;
-  await db("PATCH", "?id=eq.1", { failed_attempts: count >= 5 ? 0 : count, locked_until: count >= 5 ? new Date(Date.now() + 15 * 60_000).toISOString() : null });
+  const previous = r.failed_attempts || 0, count = previous + 1;
+  const open = `&or=(locked_until.is.null,locked_until.lt.${new Date().toISOString()})`;
+  const claimed = await db("PATCH", `?id=eq.1&failed_attempts=eq.${previous}${open}`, {
+    failed_attempts: count >= 5 ? 0 : count,
+    locked_until: count >= 5 ? new Date(Date.now() + 15 * 60_000).toISOString() : null
+  });
+  if (!claimed.length) throw new Error("Another sign-in attempt is in progress. Try again.");
 }
 async function success() {
   await db("PATCH", "?id=eq.1", { failed_attempts: 0, locked_until: null });
 }
 export async function finishSetup(code: string) {
-  const r = await row(); await checkAttempt(r);
+  const r = await row();
   if (!r.pending_secret) throw new Error("No setup is pending. Start setup again.");
+  await claimAttempt(r);
   const secret = decrypt(r.pending_secret);
-  if (!verifyTotp(secret, code)) { await fail(r); throw new Error("Incorrect authenticator code."); }
+  if (!verifyTotp(secret, code)) throw new Error("Incorrect authenticator code.");
   await db("PATCH", "?id=eq.1", { totp_secret: encrypt(secret), pending_secret: null, totp_enabled: true, failed_attempts: 0, locked_until: null });
   return issueSession();
 }
 export async function loginWithTotp(code: string) {
-  const r = await row(); await checkAttempt(r);
+  const r = await row();
   if (!r.totp_enabled || !r.totp_secret) throw new Error("Authenticator setup is required.");
-  if (!verifyTotp(decrypt(r.totp_secret), code)) { await fail(r); throw new Error("Incorrect authenticator code."); }
+  await claimAttempt(r);
+  if (!verifyTotp(decrypt(r.totp_secret), code)) throw new Error("Incorrect authenticator code.");
   await success(); return issueSession();
 }
 function sign(payload: string) {
@@ -232,18 +241,13 @@ export async function recoveryCodesRemaining() {
   return rows.length;
 }
 
-export function passwordAttemptFingerprint(ip: string, agent: string) {
-  return createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-password-limit-v1:" + ip + ":" + agent.slice(0, 200)).digest("hex");
+export function passwordAttemptFingerprint(ip: string) {
+  return createHmac("sha256", env("HUNTER_AUTH_SECRET")).update("hunter-password-limit-v2:" + ip).digest("hex");
 }
 export async function loginWithRecoveryCode(code: string) {
   if (!(await consumeRecoveryCode(code))) throw new Error("Invalid or already used recovery code.");
   await issueSession();
   return { authenticated: true };
-}
-
-export async function isPasswordAttemptAllowed(fingerprint: string) {
-  const rows = await tableDb("hunter_password_limits", "GET", `?fingerprint=eq.${fingerprint}&select=locked_until`);
-  return !rows[0]?.locked_until || Date.parse(rows[0].locked_until) <= Date.now();
 }
 
 export async function establishSession() { return issueSession(); }
