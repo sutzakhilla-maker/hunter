@@ -327,8 +327,9 @@ def run_job(job, on_progress=None):
         repo_url, separator, audit_instruction = repo_and_task.partition(" :: ")
         if not separator or not audit_instruction.strip():
             return "rejected", "Repository audit needs a GitHub URL and an audit instruction."
-        if job.get("grant") not in ("once", "always"):
-            return "rejected", "Hunter worker grant is missing."
+        # Public repository cloning and static source review are passive operations.
+        # They do not require a Codespaces Allow-once/Always grant or target scope.
+        # The worker itself must already be running; this does not authorize live testing.
         p = subprocess.run([sys.executable, "engine/research.py", "prepare", repo_url, "--name", name],
                            cwd=ROOT, capture_output=True, text=True, timeout=660,
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"})
@@ -498,6 +499,20 @@ def train(job, topic, on_progress=None):
     return "done", with_activity(f"Saved {len(takeaways)} takeaway(s).\n" + output[-15000:], steps)
 
 def claim_one():
+    # Public REPO_AUDIT jobs are passive: claim them without consuming or requiring
+    # a Codespaces grant. This authorizes use of the already-running Hunter worker
+    # only; it never grants permission to test a live target.
+    passive_rows = api("hunter_jobs", "GET",
+                       "?status=eq.queued&order=created_at.asc&limit=100")
+    passive = next((row for row in passive_rows
+                    if str(row.get("instruction", "")).startswith("REPO_AUDIT ")), None)
+    if passive:
+        claimed = api("hunter_jobs", "PATCH",
+                      f"?id=eq.{urllib.parse.quote(passive['id'])}&status=eq.queued",
+                      {"status": "running"})
+        if claimed:
+            return claimed[0], "passive"
+
     # A one-time grant is consumed atomically by the queued -> running transition.
     rows = api("hunter_jobs", "GET", "?status=eq.queued&access_grant_type=eq.once&order=created_at.asc&limit=1")
     if rows:
