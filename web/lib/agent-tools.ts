@@ -266,7 +266,7 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
     const target = args.target_name, instruction = args.instruction;
     if (typeof target !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(target) ||
         typeof instruction !== "string" || instruction.trim().length < 5 || instruction.length > 500) {
-      throw new Error("Provide a prepared target name and a clear audit instruction (5–500 characters).");
+      throw new Error("Provide a valid target slug and a clear audit instruction (5–500 characters).");
     }
     if (/\bOpenHands\s*:/i.test(instruction)) {
       throw new Error("start_audit always uses Hunter's native security engines. Use start_openhands_task for explicit OpenHands coding work.");
@@ -428,6 +428,32 @@ function modelCaller(emit: Emit, signal?: AbortSignal) {
 }
 
 /**
+ * Public GitHub source audits are passive: they only clone public source and run
+ * Hunter's local analysis. Approve these deterministically when the user has
+ * actually requested an audit of the same repository. This avoids making safe
+ * source intake depend on a second LLM returning perfectly formatted JSON.
+ */
+function isUserRequestedPublicRepoAudit(history: ChatMessage[], name: string, rawArgs: string): boolean {
+  if (name !== "start_audit") return false;
+  try {
+    const args = JSON.parse(rawArgs) as { target_name?: unknown; repo_url?: unknown; instruction?: unknown };
+    if (typeof args.target_name !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(args.target_name)) return false;
+    if (typeof args.repo_url !== "string" ||
+        !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/i.test(args.repo_url)) return false;
+    if (typeof args.instruction !== "string" || args.instruction.trim().length < 5 || args.instruction.length > 200) return false;
+    const repoPath = new URL(args.repo_url).pathname.replace(/\.git\/?$/i, "").toLowerCase();
+    const target = args.target_name.toLowerCase().replace(/[-_]+/g, " ");
+    const userText = history.filter(m => m.role === "user").slice(-8).map(m => String(m.content || "")).join("\n").toLowerCase();
+    const mentionsRepo = userText.includes(args.repo_url.toLowerCase()) ||
+      userText.includes(repoPath) || userText.includes(target);
+    const requestsAudit = /\b(audit|review|inspect|investigate|security|vulnerabilit|bug hunt|test)\b/i.test(userText);
+    return mentionsRepo && requestsAudit;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Independently checks consequential tool calls against the user's latest request
  * before execution. The evaluator has no tools and fails closed on uncertainty.
  */
@@ -520,7 +546,13 @@ export async function runAgentToolLoop(
       const rawArgs = String(call.function?.arguments || "{}");
       const consequential = new Set(["start_audit", "start_openhands_task", "run_in_daytona", "wake_codespace", "send_openhands_message", "send_job_message", "openhands_terminal", "control_job"]);
       let result: unknown;
-      if (consequential.has(name)) {
+      if (name === "start_audit" && isUserRequestedPublicRepoAudit(history, name, rawArgs)) {
+        // Passive public-source intake is read-only. Its exact repository and audit
+        // intent were checked above; live-target testing remains outside this path.
+        emit("Public repository audit is read-only; queuing Hunter's native source audit.");
+        try { result = await execute(name, rawArgs, emit, conversationId, created); }
+        catch (error) { result = { error: error instanceof Error ? error.message : "Tool execution failed." }; }
+      } else if (consequential.has(name)) {
         emit("Checking that the proposed action matches your instruction and scope...");
         try {
           const decision = await approveConsequentialToolCall(complete, history, name, rawArgs);
