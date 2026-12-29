@@ -171,7 +171,7 @@ async function runTracked(req: NextRequest, emit: Emit) {
     if (previous?.status === "completed" && previous.assistant_reply) {
       return NextResponse.json({ reply: previous.assistant_reply, conversationId: previous.conversation_id });
     }
-    if (previous?.status === "running" && Date.now() - Date.parse(previous.updated_at) < 150000) {
+    if (previous?.status === "running" && Date.now() - Date.parse(previous.updated_at) < 240000) {
       return NextResponse.json({ error: "Hunter is still processing this saved request.", runPending: true, runId }, { status: 409 });
     }
     const checkpoint = {
@@ -186,7 +186,7 @@ async function runTracked(req: NextRequest, emit: Emit) {
     };
     if (previous) {
       // Claim a stale/failed run with compare-and-set. Only one reconnect can own it.
-      const staleBefore = encodeURIComponent(new Date(Date.now() - 150000).toISOString());
+      const staleBefore = encodeURIComponent(new Date(Date.now() - 240000).toISOString());
       const claimed = await memoryDb("hunter_chat_runs", "PATCH",
         `?run_id=eq.${runId}&or=(status.eq.failed,status.eq.interrupted,and(status.eq.running,updated_at.lt.${staleBefore}))`,
         checkpoint);
