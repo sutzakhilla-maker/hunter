@@ -8,3 +8,4 @@ Pillow>=10,<13
 pytesseract>=0.3.13,<1
 psycopg[binary]>=3.2,<4
 daytona>=2,<3
+requests>=2.31,<3

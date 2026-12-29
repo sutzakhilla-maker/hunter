@@ -21,9 +21,9 @@ class JobMessageTests(unittest.TestCase):
         }), patch.object(job_messages.requests, "get", return_value=response) as get, \
              patch.object(job_messages.requests, "patch", return_value=updated) as patch_request:
             messages = job_messages.poll_job_messages("12345678-1234-1234-1234-123456789abc")
+            patch_request.assert_not_called()
+            job_messages.acknowledge_job_messages(["message-1"])
         self.assertEqual(messages, [{"id": "message-1", "content": "Focus on withdraw auth"}])
-        patch_request.assert_not_called()
-        job_messages.acknowledge_job_messages(["message-1"])
         self.assertEqual(patch_request.call_args.kwargs["json"]["status"], "consumed")
         self.assertIn("status", get.call_args.kwargs["params"])
 

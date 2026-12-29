@@ -1,6 +1,6 @@
 """Keep a copy of each run's report, attack tests and logs in a private Vercel Blob store.
 
-Off until BLOB_READ_WRITE_TOKEN is set. Never uploads the source copy or patches, and never
+Off until BLOB_READ_WRITE_TOKEN is set. Uploads proposed patches for owner review, never the source copy, and never
 falls back to public access.
 """
 import os
