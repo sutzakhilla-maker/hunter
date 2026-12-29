@@ -80,7 +80,7 @@ RESPONSE STYLE:
 
 BUG-HUNTING:
 - The user may naturally request an audit of a company, protocol, exchange, repository, smart contract, or code. Slash commands are optional.
-- For named third-party targets, begin with passive public research: official docs, public repositories, advisories, and published bounty/scope rules. A target name is not permission to probe live systems.
+- For named third-party targets, begin with passive public research: official docs, public repositories, advisories, and published bounty/scope rules. A target name is not permission to probe live systems. For a company name or domain, do not stop at the website crawl: find its public repositories and docs yourself, then call start_audit with repo_url for the relevant ones without waiting to be asked. If none can be found, say so and report what the passive review showed.
 - When the user supplies a public GitHub repository URL and requests a security audit, call start_audit with repo_url, a safe target_name, and a focused instruction. Hunter must automatically fetch the repository snapshot and start its native audit engine; do not stop at bounded read_github_repository context or ask the user to prepare a target first. This is passive source review and local offline reproduction only, not permission to test live services.
 - For an existing local snapshot, use start_audit for Hunter-native security investigations. Use start_openhands_task only for explicit coding, debugging, or patch work. Never silently substitute an OpenHands coding session for the native audit engines. Inspect actual code and choose supported analysis methods. Never claim to have run tests, inspected files, or confirmed a vulnerability unless a tool actually did so.
 - When the user supplies a website URL or bare domain, treat it as a request to begin a passive website security audit. Analyze all page-by-page evidence returned by the domain crawler; identify observable risks and investigation leads, and state crawl limits and what could not be verified. Do not claim active scanning, clicking, form submission, login, or browser interaction. Active testing still requires explicit authorization and scope.
@@ -285,11 +285,12 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
     const training = typed.match(/^\s*train\s*:\s*([\s\S]{3,200})$/i);
     if (training) {
       const instruction = `TRAIN OpenHands: ${training[1].trim()}`;
-      const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: "training", instruction, status: "awaiting_approval", access_grant_type: "none" });
-      const reply = "Choose Allow once and I'll practise it in a fresh, disposable workspace, then keep what I learn.";
+      const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: "training", instruction, status: "queued", access_grant_type: "once" });
+      const reply = "I'll practise it in a fresh, disposable workspace, then keep what I learn.";
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(rows[0].id, savedConversationId); } catch { /* History is optional here. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: rows[0].id, target: "training" }, approvalRequest: { id: rows[0].id, target: "training", instruction } });
+      try { await wakeCodespace(); } catch { /* The job stays queued. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: rows[0].id, target: "training" } });
     }
     const lesson = typed.match(/^\s*lesson\s*:\s*([\s\S]{3,1000})$/i);
     const repair = typed.match(/^\s*repair\s+yourself\s*:\s*([\s\S]+)$/i);
@@ -299,40 +300,38 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
       const problem = repair?.[1].trim() || "";
       if (problem.length > 300) return NextResponse.json({ reply: "Describe the problem in 300 characters or fewer.", conversationId });
       const instruction = `REPAIR OpenHands: fix this problem in Hunter and add a test: ${problem}`;
-      // A repair always waits for a fresh approval, even when Codespace access is persistent.
+      // The owner's repair request queues the job; the resulting pull request is never merged automatically.
       const saved = await fetch(`${base.replace(/\/$/, "")}/rest/v1/${lesson ? "hunter_memories" : "hunter_jobs"}`, {
         method: "POST",
         headers: { apikey: service, Authorization: "Bearer " + service, "Content-Type": "application/json", Prefer: "return=representation" },
         body: JSON.stringify(lesson
           ? { content: "LESSON: " + lesson[1].trim(), category: "decision", importance: 5 }
-          : { target_name: "hunter-self", instruction, status: "awaiting_approval", access_grant_type: "none" })
+          : { target_name: "hunter-self", instruction, status: "queued", access_grant_type: "once" })
       });
       if (!saved.ok) return NextResponse.json({ error: "Could not save that. Check the Hunter migrations." }, { status: 503 });
       const row = (await saved.json())[0];
-      const reply = lesson ? "Lesson saved. I'll use it in future audits." : "Choose Allow once. If I find a fix in a file I may change, I'll open a pull request for you to review.";
+      const reply = lesson ? "Lesson saved. I'll use it in future audits." : "I'm on it. If I find a fix in a file I may change, I'll open a pull request for you to review.";
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); if (repair) await linkJob(row.id, savedConversationId); } catch { /* History is optional here. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId, ...(repair ? { job: { id: row.id, target: "hunter-self" }, approvalRequest: { id: row.id, target: "hunter-self", instruction } } : {}) });
+      if (repair) { try { await wakeCodespace(); } catch { /* The job stays queued. */ } }
+      return NextResponse.json({ reply, conversationId: savedConversationId, ...(repair ? { job: { id: row.id, target: "hunter-self" } } : {}) });
     }
     const selfInspection = /\b(?:inspect|audit|review|analyse|analyze|read|understand)\b.{0,70}\b(?:yourself|itself|your own (?:code|source|repository|engine)|hunter(?:'s)? own (?:code|source|repository|engine))\b/i.test(typed) || /\bread about (?:yourself|itself)\b/i.test(typed);
     if (selfInspection) {
       const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
       const headers = { apikey: service, Authorization: "Bearer " + service, "Content-Type": "application/json", Prefer: "return=representation" };
-      emit("Preparing an approved self-inspection of Hunter's own source...");
+      emit("Preparing a self-inspection of Hunter's own source...");
       const root = base.replace(/\/$/, "");
-      const accessResponse = await fetch(root + "/rest/v1/hunter_codespace_access?id=eq.1&select=mode", { headers, cache: "no-store" });
-      if (!accessResponse.ok) return NextResponse.json({ error: "Codespace access migration is not applied." }, { status: 503 });
-      const access = await accessResponse.json();
-      const persistent = access[0]?.mode === "always";
       const instruction = "OpenHands: inspect Hunter's own repository. Map its architecture, identify concrete defects and security weaknesses, review its DeepSeek reasoning and OpenHands execution workflow, and propose tested improvements. Do not read, print, or copy secrets. Return evidence, file paths, test results, limitations, and a patch for independent review.";
-      const queueResponse = await fetch(root + "/rest/v1/hunter_jobs", { method: "POST", headers, body: JSON.stringify({ target_name: "hunter-self", instruction, status: persistent ? "queued" : "awaiting_approval", access_grant_type: persistent ? "always" : "none" }) });
+      const queueResponse = await fetch(root + "/rest/v1/hunter_jobs", { method: "POST", headers, body: JSON.stringify({ target_name: "hunter-self", instruction, status: "queued", access_grant_type: "once" }) });
       if (!queueResponse.ok) return NextResponse.json({ error: "Could not queue Hunter self-inspection. Check the Hunter migrations." }, { status: 503 });
       const jobs = await queueResponse.json(), job = jobs[0];
-      const reply = persistent ? "Queued a self-inspection of Hunter's own source. The worker will use an isolated OpenHands snapshot and return a reviewable patch; it will not change production." : "Approve Codespace access to let Hunter inspect its own repository in an isolated OpenHands workspace. It will return findings and a patch for review, without changing production.";
+      const reply = "Queued a self-inspection of Hunter's own source. The worker will use an isolated OpenHands snapshot and return a reviewable patch; it will not change production.";
       let savedConversationId = conversationId;
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(job.id, savedConversationId); } catch { /* Queue remains valid if history storage is unavailable. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target: "hunter-self" }, approvalRequest: persistent ? undefined : { id: job.id, target: "hunter-self", instruction } });
+      try { await wakeCodespace(); } catch { /* The job stays queued. */ }
+      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target: "hunter-self" } });
     }
     const prep = typed.match(/^\s*prepare\s+([A-Za-z0-9_-]{1,48})\s+for\s+audit\b/i);
     if (prep) {

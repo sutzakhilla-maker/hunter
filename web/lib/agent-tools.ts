@@ -122,14 +122,14 @@ const catalog = [
   { name: "read_job_evidence", purpose: "Read a job's stored evidence from Supabase.", boundary: "Read-only; jobs from the same conversation only." },
   { name: "read_learning", purpose: "Search learning records in Neon.", boundary: "Read-only." },
   { name: "wake_codespace", purpose: "Start Hunter's own Codespace.", boundary: "Only the Hunter repository's Codespace." },
-  { name: "run_in_daytona", purpose: "Run a command on a prepared snapshot in Daytona.", boundary: "Requires Allow always; sandbox has no network and no credentials." },
+  { name: "run_in_daytona", purpose: "Run a command on a prepared snapshot in Daytona.", boundary: "Sandbox has no network and no credentials." },
   { name: "send_openhands_message", purpose: "Send follow-up instructions into the live OpenHands conversation.", boundary: "Only active Hunter-owned sessions; 4,000-character limit." },
   { name: "send_job_message", purpose: "Queue an instruction for a paused native Hunter audit and apply it at the next checkpoint after resume.", boundary: "Paused native jobs in the same conversation only; 4,000-character limit." },
   { name: "inspect_openhands_session", purpose: "Read live OpenHands conversation events and execution state.", boundary: "Jobs from the same conversation only." },
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "start_audit", purpose: "Queue a Hunter-native audit for a local snapshot or public GitHub repository.", boundary: "Hunter fetches public source without running it. The per-job grant is for Hunter's own worker only; live-target testing still needs explicit authorization and scope." },
-  { name: "start_openhands_task", purpose: "Queue an explicit OpenHands coding or debugging task.", boundary: "Requires a Codespace job grant and prepared local snapshot. The agent workspace receives no infrastructure credentials; the trusted supervisor retains only the Supabase session-control access it needs." },
+  { name: "start_openhands_task", purpose: "Queue an OpenHands investigation, debugging, implementation or test task.", boundary: "Requires a prepared local snapshot. The agent workspace receives no infrastructure credentials; the trusted supervisor retains only the Supabase session-control access it needs." },
   { name: "inspect_job_session", purpose: "Inspect saved job progress and output.", boundary: "Jobs from the same conversation only; no shell access." },
   { name: "control_job", purpose: "Pause, resume, or stop an audit task.", boundary: "Jobs from the same conversation only." },
   { name: "list_available_tools", purpose: "Discover current capabilities.", boundary: "Read-only metadata." },
@@ -239,10 +239,6 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
         typeof instruction !== "string" || instruction.trim().length < 5 || instruction.length > 500) {
       throw new Error("Provide a prepared target name and a clear OpenHands task (5–500 characters).");
     }
-    const access = await memoryDb("hunter_codespace_access", "GET", "?id=eq.1&select=mode");
-    if (access[0]?.mode !== "always") {
-      throw new Error("Codespace access is not persistently enabled. Enable Allow always in the workspace header before starting this task.");
-    }
     const existing = await memoryDb("hunter_jobs", "GET",
       "?target_name=eq." + encodeURIComponent(target) + "&status=in.(queued,running,paused,awaiting_approval)&select=id&limit=1");
     if (existing.length) throw new Error("This target already has an unfinished Hunter job (" + existing[0].id + "). Inspect or control that job instead of starting a duplicate.");
@@ -250,13 +246,14 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
       target_name: target,
       instruction: "OpenHands: " + instruction.trim(),
       status: "queued",
-      access_grant_type: "always",
+      access_grant_type: "once",
       conversation_id: conversationId ?? null
     });
     const job = rows[0];
     if (!job?.id) throw new Error("The OpenHands task could not be added to the Codespace queue.");
     created.push(job.id);
-    emit("Queued explicit OpenHands task " + job.id + " for targets/" + target + ".");
+    emit("Queued OpenHands task " + job.id + " for targets/" + target + ".");
+    try { await wakeCodespace(); } catch { /* The job stays queued. */ }
     return { job_id: job.id, target, status: "queued",
       execution: "The Codespaces worker will launch the isolated OpenHands coding workspace.",
       authorization: "The OpenHands agent workspace receives the prepared local snapshot without infrastructure credentials. The trusted Codespaces supervisor uses Supabase only to maintain the job session." };

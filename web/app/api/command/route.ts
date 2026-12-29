@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { splitActivity } from "../../../lib/activity";
 import { discover } from "../../../lib/discover";
 import { hasSession } from "../../../lib/auth";
+import { wakeCodespace } from "../../../lib/codespace";
 import { linkJob, saveExchange } from "../../../lib/memory";
 
 export const runtime = "nodejs";
@@ -9,7 +10,7 @@ export const maxDuration = 60;
 
 const HELP = `Use natural language for research and analysis. Optional commands:
  /find <topic> [@ecosystem]  search public sources
- /audit <target> <instruction>  request an authorised local audit
+ /audit <target> <instruction>  run a local audit
  /jobs  list recent audit jobs
  /report <job id>  show a job's report`;
 
@@ -22,7 +23,7 @@ async function db(path: string, method = "GET", body?: unknown) {
   if(!r.ok) throw new Error(`Hunter storage returned ${r.status}. Apply the required Supabase migrations.`);
   return r.json();
 }
-async function run(text: string): Promise<{reply:string; job?:{id:string;target:string;status:string}; approvalRequest?:{id:string;target:string;instruction:string}}> {
+async function run(text: string): Promise<{reply:string; job?:{id:string;target:string;status:string}}> {
   const [cmd,...rest]=text.trim().split(/\s+/);
   if(cmd==="/find"){
     const tag=rest.find(w=>w.startsWith("@"));
@@ -32,11 +33,9 @@ async function run(text: string): Promise<{reply:string; job?:{id:string;target:
   if(cmd==="/audit"){
     const [target,...words]=rest, instruction=words.join(" ");
     if(!/^[A-Za-z0-9_-]{1,48}$/.test(target||"")||!instruction||instruction.length>500) return {reply:HELP};
-    const access=await db("hunter_codespace_access?id=eq.1&select=mode");
-    const persistent=access[0]?.mode==="always";
-    const [job]=await db("hunter_jobs","POST",{target_name:target,instruction,status:persistent?"queued":"awaiting_approval",access_grant_type:persistent?"always":"none"});
-    if(persistent) return {reply:`Queued approved job ${job.id.slice(0,8)} for targets/${target}. The worker will still verify the local scope before running.`,job:{id:job.id,target,status:"queued"}};
-    return {reply:`Hunter needs permission to use the Codespace for this job on targets/${target}.`,approvalRequest:{id:job.id,target,instruction},job:{id:job.id,target,status:"awaiting_approval"}};
+    const [job]=await db("hunter_jobs","POST",{target_name:target,instruction,status:"queued",access_grant_type:"once"});
+    try{ await wakeCodespace(); }catch{ /* The job stays queued. */ }
+    return {reply:`Queued job ${job.id.slice(0,8)} for a local audit of targets/${target}.`,job:{id:job.id,target,status:"queued"}};
   }
   if(cmd==="/jobs"||cmd==="/report"){
     const jobs:any[]=await db("hunter_jobs?order=created_at.desc&limit=20");

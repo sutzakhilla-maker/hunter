@@ -59,9 +59,9 @@ Set `HUNTER_WORKER=docker` in Vercel and redeploy, so "start working" no longer 
 
 - `lesson: ...` in chat saves a lesson that later audits read.
 - `learn: TOPIC` researches broad natural-language topics and saves sourced knowledge cards with concepts, practical methods, examples, and limitations. These are research notes, not verified executable skills.
-- `train: SKILL` practises in a fresh disposable workspace (after **Allow once**) and keeps what it verified.
+- `train: SKILL` practises in a fresh disposable workspace and keeps what it verified.
 - Repair jobs run the Python tests and feed real failures back to the agent, up to three attempts.
-- `repair yourself: ...` asks for a fix. After **Allow once**, the worker opens a pull request. It never merges. It can change most of Hunter, but not the security core listed in `engine/repair.py`.
+- `repair yourself: ...` asks for a fix. The worker opens a pull request. It never merges. It can change most of Hunter, but not the security core listed in `engine/repair.py`.
 
 Repair needs `HUNTER_REPAIR_TOKEN` on the worker: a fine-grained token for this repository with Contents and Pull requests write. That token can also push to `main`, so add branch protection if your plan supports it.
 
@@ -135,11 +135,11 @@ After preparing a public repository snapshot and starting `python3 engine/worker
 Run a local audit on target demo using OpenHands: inspect the withdrawal flow, add regression tests for access-control edge cases, and report any changes.
 ```
 
-Hunter's existing **Allow once / Allow always / Decline** approval remains in force. The worker validates the local snapshot path and symlink boundary before dispatch; it does not need target ownership approval for offline tests. OpenHands is a coding executor, not a replacement for Hunter's security auditor; Hunter must independently review the returned patch before anyone applies it.
+The worker validates the local snapshot path and symlink boundary before dispatch; offline tests need no target ownership approval. OpenHands is not a replacement for Hunter's security auditor; Hunter must independently review the returned patch before anyone applies it.
 
 ## Hunter self-inspection
 
-Ask Hunter: `Inspect your own code and architecture.` Hunter queues a `hunter-self` job through the existing Codespace approval flow. The worker snapshots the Hunter repository (excluding `.git`, environment files, keys, dependencies, build output and other sensitive/generated paths) into the disposable OpenHands Docker workspace. OpenHands can inspect source, run local checks and propose changes; it returns a patch under `runs/` for review. This special first-party target does not use `scope.json`, but it still requires the server-issued one-time or persistent Codespace job grant. Self-inspection is read-only against the original checkout: no commit, push, production edit or deployment is performed.
+Ask Hunter: `Inspect your own code and architecture.` Hunter queues a `hunter-self` job on the Codespace worker without a separate approval step. The worker snapshots the Hunter repository (excluding `.git`, environment files, keys, dependencies, build output and other sensitive/generated paths) into the disposable OpenHands Docker workspace. OpenHands can inspect source, run local checks and propose changes; it returns a patch under `runs/` for review. This special first-party target does not use `scope.json`. Self-inspection is read-only against the original checkout: no commit, push, production edit or deployment is performed.
 
 Hunter uses the configured OpenAI-compatible model provider for reasoning and OpenHands coding tasks (Inferaft DeepSeek V4.1 Flash when `INFERAFT_API_KEY` is configured; otherwise the DeepSeek API). Its reasoning instructions use a multi-pass method inspired by strong agent workflows: plan, gather evidence, form competing hypotheses, test, challenge, verify and report uncertainty. This does not require a Claude subscription or Anthropic API key.
 
@@ -149,9 +149,9 @@ Hunter uses the configured OpenAI-compatible model provider for reasoning and Op
 2. Apply `supabase/migrations/20261225140000_create_hunter_codespace_access.sql` after the jobs migration.
 3. In the Codespace, run `python3 engine/worker.py` and leave it on.
 4. Ask naturally: `Run a local audit on target demo focusing on withdrawals`, or use `/audit demo Focus on withdrawals`.
-5. Hunter displays **Allow once**, **Allow always**, and **Decline** before a job can access the Codespace. Persistent permission can be revoked in the workspace header.
+5. Hunter queues the job and wakes the Codespace itself. No approval click is needed.
 
-Codespace access defaults to denied. Public research (for example, `Audit Binance`) remains passive and does not request Codespace access. The worker independently requires a server-issued Codespace grant, checks that the target is a local snapshot under `targets/`, and rejects symlinks. This grant authorizes use of your Codespace worker; it does not authorize or enable live-target interaction. A public search result or company name is never treated as permission to probe a live system.
+Public research (for example, `Audit Binance`) is passive. The worker checks that the target is a local snapshot under `targets/` and rejects symlinks. Running a job does not authorize live-target interaction, and a public search result or company name is never permission to probe a live system.
 
 ## Limits
 
@@ -177,7 +177,7 @@ The research workflow follows relevant links and uses provider/runtime budgets s
 
 Hunter's chat now exposes a server-side, typed tool registry to DeepSeek using OpenAI-compatible function calling. The model can inspect the available tool catalogue, select the appropriate capability, receive its result, and decide whether another tool call is needed before answering. The initial registry includes public-web research, passive public-website inspection, and public GitHub source reading.
 
-The tool loop is bounded (three reasoning/tool rounds and six tool calls per request). Tool names and schemas are allowlisted in `web/lib/agent-tools.ts`; model-generated arguments are parsed and validated before dispatch. Retrieved web and repository content remains untrusted data. These tools are read-only: they cannot authenticate, submit forms, probe live systems, alter repositories, or bypass the separate Codespace approval and target-scope checks. Local audits continue through the existing explicit approval queue and isolated worker.
+The tool loop is bounded. Tool names and schemas are allowlisted in `web/lib/agent-tools.ts`, and arguments are parsed and validated before dispatch. Retrieved web and repository content remains untrusted data. Tools cannot authenticate to third-party sites, submit forms, probe live systems or push to repositories.
 
 This is model-directed tool selection, not unrestricted shell access. Adding a capability requires registering a typed schema and a server-side dispatcher with its own authorization and validation rules.
 
