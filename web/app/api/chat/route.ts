@@ -7,7 +7,6 @@ import { learn } from "../../../lib/learn";
 import { wakeCodespace } from "../../../lib/codespace";
 import { memoryDb, linkJob, loadRecentWorkContext, loadConversationHistory, saveExchange, PAUSED_REPLY, searchMemories, searchConversationHistory, extractAndSaveMemories } from "../../../lib/memory";
 import { runAgentToolLoop } from "../../../lib/agent-tools";
-import { evaluateFinalAnswer } from "../../../lib/answer-evaluation";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -471,14 +470,13 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
       SYSTEM + (context ? "\n\n" + context : ""),
       messages,
       emit,
-      3,
+      12,
       signal,
       conversationId,
       startedJobs
     );
     if (signal?.aborted) return NextResponse.json({ error: PAUSED_REPLY }, { status: 409 });
-    const finalReply = await evaluateFinalAnswer(messages, draftReply, emit, signal);
-    if (signal?.aborted) return NextResponse.json({ error: PAUSED_REPLY }, { status: 409 });
+    const finalReply = draftReply;
     let savedConversationId = conversationId;
     try {
       savedConversationId = await saveExchange(conversationId, lastUser, finalReply);
