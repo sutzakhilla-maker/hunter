@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from engine.daytona_runner import network_policy_is_verified, validate_argv, validate_source_archive
-from engine.daytona_verify import _safe_member, classify_replay_execution, learning_note, replay_final_reproduction
+from engine.daytona_verify import _safe_member, classify_replay_execution, detect_project_chains, select_daytona_image, learning_note, replay_final_reproduction
 
 
 class DaytonaRunnerValidationTests(unittest.TestCase):
@@ -70,6 +70,46 @@ class DaytonaRunnerValidationTests(unittest.TestCase):
             self.assertEqual(result["status"], "not_configured")
             saved = json.loads((run / "daytona-evidence.json").read_text())
             self.assertEqual(saved["provider"], "daytona")
+
+    def test_detects_solana_evm_and_multi_chain_projects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Anchor.toml").write_text("[programs.localnet]")
+            (root / "foundry.toml").write_text("[profile.default]")
+            self.assertEqual(detect_project_chains(root), ["solana", "evm"])
+
+    def test_selects_registered_image_for_detected_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Move.toml").write_text('[dependencies]\\nAptosFramework = "1.0"')
+            old_map = os.environ.get("HUNTER_DAYTONA_IMAGES_JSON")
+            old_default = os.environ.get("HUNTER_DAYTONA_IMAGE")
+            os.environ["HUNTER_DAYTONA_IMAGES_JSON"] = json.dumps({"aptos": "aptos-ready", "default": "generic-ready"})
+            os.environ["HUNTER_DAYTONA_IMAGE"] = "fallback-ready"
+            try:
+                image, profile, chains = select_daytona_image(root)
+            finally:
+                if old_map is None: os.environ.pop("HUNTER_DAYTONA_IMAGES_JSON", None)
+                else: os.environ["HUNTER_DAYTONA_IMAGES_JSON"] = old_map
+                if old_default is None: os.environ.pop("HUNTER_DAYTONA_IMAGE", None)
+                else: os.environ["HUNTER_DAYTONA_IMAGE"] = old_default
+            self.assertEqual((image, profile, chains), ("aptos-ready", "aptos", ["aptos"]))
+
+    def test_multichain_projects_use_multichain_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Anchor.toml").write_text("")
+            (root / "foundry.toml").write_text("")
+            old_map = os.environ.get("HUNTER_DAYTONA_IMAGES_JSON")
+            os.environ["HUNTER_DAYTONA_IMAGES_JSON"] = json.dumps({"multichain": "multi-ready"})
+            try:
+                image, profile, chains = select_daytona_image(root)
+            finally:
+                if old_map is None: os.environ.pop("HUNTER_DAYTONA_IMAGES_JSON", None)
+                else: os.environ["HUNTER_DAYTONA_IMAGES_JSON"] = old_map
+            self.assertEqual(image, "multi-ready")
+            self.assertEqual(profile, "multichain")
+            self.assertEqual(chains, ["solana", "evm"])
 
     def test_daytona_replay_setup_failures_are_inconclusive(self):
         self.assertEqual(
