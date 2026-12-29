@@ -28,13 +28,21 @@ async function extractText(bytes: Buffer, mime: string): Promise<string> {
     return text.slice(0, MAX_TEXT);
   }
   if (mime.startsWith("image/")) {
-    const worker = await createWorker(process.env.HUNTER_OCR_LANG || "eng");
-    try {
-      const result = await worker.recognize(bytes);
-      return String(result.data.text || "").slice(0, MAX_TEXT);
-    } finally {
-      await worker.terminate();
-    }
+    // /tmp is the only writable directory on Vercel.
+    const ocr = (async () => {
+      const worker = await createWorker(process.env.HUNTER_OCR_LANG || "eng", 1, { cachePath: "/tmp" });
+      try {
+        const result = await worker.recognize(bytes);
+        return String(result.data.text || "").slice(0, MAX_TEXT);
+      } finally {
+        await worker.terminate();
+      }
+    })();
+    // A worker that fails to start never settles, so the request needs its own limit.
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Reading text from the photo timed out.")), 60_000); });
+    try { return await Promise.race([ocr, limit]); }
+    finally { clearTimeout(timer); }
   }
   if (mime === "application/pdf") {
     const pdfParse = (await import("pdf-parse")).default;
