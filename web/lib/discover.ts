@@ -40,6 +40,7 @@ export async function discover(topic: string, where: string) {
   const names = where === "all" ? Object.keys(eco) : [where];
   const settled = await Promise.allSettled([
     brave(web, where), firecrawl(web, where),
+    tavilySearch(web).then(rows => rows.map(r => ({ ecosystem: where, title: r.title, url: r.url }))),
     ...names.map(n => github(`${topic} ${eco[n]}`, n, where === "all" ? 2 : 8)),
   ]);
   const seen = new Set<string>();
