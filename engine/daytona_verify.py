@@ -31,6 +31,70 @@ SENSITIVE_SUFFIXES = {
 }
 
 
+
+SUPPORTED_CHAINS = ("solana", "evm", "aptos", "sui", "ton", "cosmos")
+
+
+def detect_project_chains(root: str | Path) -> list[str]:
+    """Identify chain toolchains from repository manifests, not the user's wording."""
+    root = Path(root)
+    names: set[str] = set()
+    manifests: list[Path] = []
+    ignored = {".git", "node_modules", "target", "vendor", ".venv", "venv", "build", "dist"}
+    for path in root.rglob("*"):
+        if any(part in ignored for part in path.parts):
+            continue
+        if path.is_file():
+            names.add(path.name.lower())
+            if path.name in {"Cargo.toml", "Move.toml", "go.mod", "package.json"}:
+                manifests.append(path)
+    contents = {}
+    for path in manifests:
+        try:
+            contents[path.name.lower()] = contents.get(path.name.lower(), "") + "\\n" + path.read_text(errors="ignore")[:200000].lower()
+        except OSError:
+            continue
+    chains = []
+    if "anchor.toml" in names or "anchor-lang" in contents.get("cargo.toml", "") or "solana-program" in contents.get("cargo.toml", ""):
+        chains.append("solana")
+    if "foundry.toml" in names or any(name.startswith("hardhat.config.") for name in names) or any(name.endswith(".sol") for name in names):
+        chains.append("evm")
+    move_text = contents.get("move.toml", "")
+    if "aptos-framework" in move_text or "aptos" in move_text and "sui" not in move_text:
+        chains.append("aptos")
+    if "sui-framework" in move_text or "sui" in move_text and "aptos" not in move_text:
+        chains.append("sui")
+    package_text = contents.get("package.json", "")
+    if any(dep in package_text for dep in ('"@ton/core"', '"@ton/ton"', '"ton"')) or "ton.config" in " ".join(names):
+        chains.append("ton")
+    go_text = contents.get("go.mod", "")
+    if "cosmos-sdk" in go_text or "cosmossdk.io" in go_text or "cometbft" in go_text:
+        chains.append("cosmos")
+    return chains
+
+
+def select_daytona_image(work: str | Path) -> tuple[str, str, list[str]]:
+    """Choose a registered image from the detected chain set and trusted config."""
+    chains = detect_project_chains(work)
+    raw = os.getenv("HUNTER_DAYTONA_IMAGES_JSON", "").strip()
+    image_map = {}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if not isinstance(parsed, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()):
+                raise ValueError("Expected a JSON object mapping chain names to registered Daytona image names.")
+            image_map = {k.lower(): v.strip() for k, v in parsed.items() if v.strip()}
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise ValueError("HUNTER_DAYTONA_IMAGES_JSON is invalid: " + str(exc)) from exc
+    key = "multichain" if len(chains) > 1 else (chains[0] if chains else "default")
+    image = image_map.get(key) or image_map.get("default") or os.getenv("HUNTER_DAYTONA_IMAGE", "").strip()
+    if not image:
+        raise RuntimeError(
+            f"No Daytona image configured for detected project type '{key}'. "
+            "Set HUNTER_DAYTONA_IMAGES_JSON with registered image names or HUNTER_DAYTONA_IMAGE as fallback."
+        )
+    return image, key, chains
+
 def _safe_member(path: Path) -> bool:
     parts = [part.lower() for part in path.parts]
     name = path.name.lower()
@@ -85,13 +149,16 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
     missing = []
     if not os.getenv("DAYTONA_API_KEY"):
         missing.append("DAYTONA_API_KEY")
-    if not os.getenv("HUNTER_DAYTONA_IMAGE"):
-        missing.append("HUNTER_DAYTONA_IMAGE")
+    try:
+        selected_image, image_profile, detected_chains = select_daytona_image(work)
+    except (RuntimeError, ValueError) as exc:
+        selected_image, image_profile, detected_chains = "", "", []
+        missing.append(str(exc))
     if missing:
         result = {"status": "not_configured", "provider": "daytona", "job_id": job_id,
                   "command": argv, "network_policy": "block_all", "exit_code": None,
                   "started_at": started_at,
-                  "reason": "Missing trusted Codespaces configuration: " + ", ".join(missing),
+                  "reason": "Missing trusted Codespaces configuration: " + "; ".join(missing),
                   "finished_at": datetime.now(timezone.utc).isoformat()}
         evidence_path.write_text(json.dumps(result, indent=2))
         return result
@@ -127,7 +194,9 @@ def replay_final_reproduction(work: str | Path, argv: list[str], *,
                     archive.add(path, arcname=rel.as_posix(), recursive=False)
         if archive_path.stat().st_size > MAX_ARCHIVE_BYTES:
             raise ValueError("Prepared replay snapshot exceeds Daytona's 50 MB upload limit.")
-        result = run_simulation(archive_path, _offline_argv(argv), job_id, timeout)
+        result = run_simulation(archive_path, _offline_argv(argv), job_id, timeout, image=selected_image)
+        result["image_profile"] = image_profile
+        result["detected_chains"] = detected_chains
         result["target_digest"] = digest.hexdigest()
         result["status"] = classify_replay_execution(result)
         if result["status"] == "inconclusive":
