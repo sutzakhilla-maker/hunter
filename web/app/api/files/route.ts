@@ -79,15 +79,34 @@ export async function POST(req: NextRequest) {
     const hash = createHash("sha256").update(bytes).digest("hex");
     const pathname = `hunter-uploads/owner/${hash}/file`;
     const metadataPath = `hunter-uploads/owner/${hash}/metadata.json`;
-    const extractedText = await extractText(bytes, file.type);
     const filename = safeName(file.name);
+    const createdAt = new Date().toISOString();
 
+    // Persist the original before OCR/document parsing. A slow or failed
+    // extractor must never turn a successful upload into a lost attachment.
     await put(pathname, new Blob([new Uint8Array(bytes)], { type: file.type }), {
       ...blobOptions(), addRandomSuffix: false, allowOverwrite: true
     });
+
+    let extractedText = "";
+    let extractionStatus: "complete" | "empty" | "failed" = "empty";
+    let extractionError: string | null = null;
+    try {
+      extractedText = await extractText(bytes, file.type);
+      extractionStatus = extractedText.trim() ? "complete" : "empty";
+    } catch (error) {
+      extractionStatus = "failed";
+      extractionError = error instanceof Error ? error.message.slice(0, 300) : "Text extraction failed.";
+      console.error("Hunter attachment extraction failed after durable upload:", error);
+    }
+
+    // Keep the file's searchable/processing metadata beside its immutable
+    // content. The returned ID is stable (SHA-256) and can be referenced by
+    // conversations, jobs, later extraction retries and retrieval tools.
     await put(metadataPath, JSON.stringify({
       owner: "owner", id: hash, filename, mimeType: file.type,
-      size: file.size, sha256: hash, createdAt: new Date().toISOString()
+      size: file.size, sha256: hash, createdAt,
+      extractionStatus, extractionError
     }), {
       ...blobOptions(), addRandomSuffix: false, allowOverwrite: true,
       contentType: "application/json"
@@ -96,8 +115,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       file: {
         id: hash, filename: file.name.slice(0, 160), mimeType: file.type,
-        size: file.size, extractedText, stored: true,
-        downloadUrl: `/api/files?id=${hash}`
+        size: file.size, extractedText, extractionStatus, extractionError,
+        stored: true, downloadUrl: `/api/files?id=${hash}`
       }
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
