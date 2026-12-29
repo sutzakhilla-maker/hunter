@@ -142,12 +142,24 @@ def prepare(repo_url, name):
     try:
         subprocess.run(
             ["git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1",
-             "--no-recurse-submodules", repo_url, str(staging)],
+             "--filter=blob:limit=2m", "--no-recurse-submodules", repo_url, str(staging)],
             check=True, timeout=600, env=env, capture_output=True, text=True,
         )
         links = find_symlinks(staging)
         if links:
             raise RuntimeError("Refusing the cloned repository because it contains symlinks: " + ", ".join(links[:5]))
+        files_seen = 0
+        bytes_seen = 0
+        for base, dirs, filenames in os.walk(staging):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for filename in filenames:
+                path = Path(base) / filename
+                if path.is_symlink():
+                    raise RuntimeError("Refusing a repository containing symlinked files.")
+                files_seen += 1
+                bytes_seen += path.stat().st_size
+                if files_seen > 20000 or bytes_seen > 250 * 1024 * 1024:
+                    raise RuntimeError("Repository exceeds Hunter's passive intake limits (20,000 files / 250 MB).")
         # Atomic promotion prevents the worker from seeing a half-cloned tree.
         os.replace(staging, target)
     except Exception:
