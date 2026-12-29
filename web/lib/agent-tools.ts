@@ -56,7 +56,7 @@ const definitions = [
   },
   {
     type: "function",
-    function: { name: "start_openhands_task", description: "Queue an explicit OpenHands coding, debugging, or patch task in the prepared local repository snapshot. Use this for implementation work, not as the default security-audit engine. Requires the user's Codespace job grant.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+    function: { name: "start_openhands_task", description: "Queue an OpenHands task in the prepared local repository snapshot for interactive repository investigation, debugging, implementation, or testing when useful. Hunter may select this worker as part of its plan; it is not the default security-audit engine. Requires the configured Codespace job grant.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, instruction: { type: "string", minLength: 5, maxLength: 500 } }, required: ["target_name", "instruction"], additionalProperties: false } }
   },
   {
     type: "function",
