@@ -1,5 +1,6 @@
 import { inspectWebsite, researchWeb, validatePublicWebsite } from "./discover";
 import { jinaRead, libraryDocs } from "./readers";
+import { learn } from "./learn";
 import { readGithubRepository } from "./github-repository";
 import { memoryDb } from "./memory";
 import { readStoredFiles, readJobEvidence, readLearning } from "./data-tools";
@@ -70,6 +71,18 @@ const definitions = [
   {
     type: "function",
     function: { name: "start_audit", description: "Start a Hunter-native audit of an existing local snapshot or a public GitHub repository. For a GitHub repository, supply repo_url and target_name; Hunter automatically fetches a pinned local snapshot without executing repository code. This worker grant only starts Hunter infrastructure; it does not authorize live-target testing. Local reproduction remains isolated and offline. OpenHands is only for explicit coding tasks.", parameters: { type: "object", properties: { target_name: { type: "string", pattern: "^[A-Za-z0-9_-]{1,48}$" }, repo_url: { type: "string", maxLength: 250 }, instruction: { type: "string", minLength: 5, maxLength: 200 } }, required: ["target_name", "instruction"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "save_lesson", description: "Save a lesson from the owner that later audits read. Use only when the user asks you to remember one.", parameters: { type: "object", properties: { lesson: { type: "string", minLength: 3, maxLength: 1000 } }, required: ["lesson"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "study_topic", description: "Research a topic on the public web and save sourced knowledge cards. Use when the user asks you to learn about something.", parameters: { type: "object", properties: { topic: { type: "string", minLength: 3, maxLength: 200 } }, required: ["topic"], additionalProperties: false } }
+  },
+  {
+    type: "function",
+    function: { name: "inspect_self", description: "Review Hunter's own source code in an isolated workspace and report problems.", parameters: { type: "object", properties: {}, additionalProperties: false } }
   },
   {
     type: "function",
@@ -158,6 +171,9 @@ const catalog = [
   { name: "openhands_terminal", purpose: "Run a command in the paused live Docker workspace.", boundary: "Only while paused; command output is bounded and session-scoped." },
   { name: "list_active_jobs", purpose: "Inspect queued, running, and paused audit jobs.", boundary: "Reads job state and progress." },
   { name: "start_audit", purpose: "Queue a Hunter-native audit for a local snapshot or public GitHub repository.", boundary: "Hunter fetches public source without running it. The per-job grant is for Hunter's own worker only; live-target testing still needs explicit authorization and scope." },
+  { name: "save_lesson", purpose: "Save an owner lesson for later audits.", boundary: "Only when the user asks." },
+  { name: "study_topic", purpose: "Research a topic and save sourced notes.", boundary: "Read-only browsing." },
+  { name: "inspect_self", purpose: "Review Hunter's own source.", boundary: "Isolated snapshot; changes nothing." },
   { name: "write_code", purpose: "Write, run and fix code for a request.", boundary: "Fresh disposable workspace." },
   { name: "improve_self", purpose: "Add a feature or fix to Hunter itself.", boundary: "Opens a pull request; never merges." },
   { name: "practise_coding", purpose: "Practise a coding skill and keep takeaways.", boundary: "Fresh disposable workspace." },
@@ -263,6 +279,26 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
     try { workerWake = await wakeCodespace(); }
     catch (error) { workerWake = "Queued; Codespace wake needs attention: " + (error instanceof Error ? error.message : "unknown error"); }
     return { job_id: rows[0].id, status: "queued", worker: workerWake, note: "Read the result with read_job_evidence. Daytona executes only in a disposable no-network sandbox." };
+  }
+
+  if (name === "save_lesson") {
+    const lesson = typeof args.lesson === "string" ? args.lesson.trim() : "";
+    if (lesson.length < 3 || lesson.length > 1000) throw new Error("Give the lesson in 3 to 1000 characters.");
+    await memoryDb("hunter_memories", "POST", "", { content: "LESSON: " + lesson, category: "decision", importance: 5 });
+    return { saved: true };
+  }
+  if (name === "study_topic") {
+    const topic = typeof args.topic === "string" ? args.topic.trim() : "";
+    if (topic.length < 3 || topic.length > 200) throw new Error("Give a topic in 3 to 200 characters.");
+    return await learn(topic, emit);
+  }
+  if (name === "inspect_self") {
+    const instruction = "OpenHands: inspect Hunter's own repository. Map its architecture, find concrete defects and security weaknesses, and propose tested improvements. Do not read, print, or copy secrets. Return evidence, file paths, test results, limitations, and a patch for review.";
+    const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: "hunter-self", instruction, status: "queued", access_grant_type: "once", conversation_id: conversationId ?? null });
+    if (!rows[0]?.id) throw new Error("The self-inspection could not be queued.");
+    created.push(rows[0].id);
+    try { await wakeCodespace(); } catch { /* The job stays queued. */ }
+    return { job_id: rows[0].id, status: "queued", note: "Queued, not finished. Read the result with inspect_job_session." };
   }
 
   if (name === "write_code" || name === "improve_self" || name === "practise_coding") {

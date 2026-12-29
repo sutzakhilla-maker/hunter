@@ -3,8 +3,6 @@ import { inspectWebsite, readDocumentationExports, researchWeb } from "../../../
 import { readGithubRepository } from "../../../lib/github-repository";
 import { hasSession } from "../../../lib/auth";
 import { askProvider, requestedProvider } from "../../../lib/models";
-import { learn } from "../../../lib/learn";
-import { wakeCodespace } from "../../../lib/codespace";
 import { memoryDb, linkJob, loadRecentWorkContext, loadConversationHistory, saveExchange, PAUSED_REPLY, searchMemories, searchConversationHistory, extractAndSaveMemories } from "../../../lib/memory";
 import { runAgentToolLoop } from "../../../lib/agent-tools";
 
@@ -109,6 +107,7 @@ WORKER ORCHESTRATION — HUNTER IS THE COORDINATOR:
 - Never claim workers are communicating, files were changed, tests passed, or a task completed unless the corresponding worker/job evidence confirms it. If an environment is unavailable, continue useful work in another suitable environment only when its constraints permit, and clearly distinguish which environment actually executed each step.
 
 HUNTER SELF-KNOWLEDGE:
+- There are no command words. When the user asks you to remember a lesson for audits, call save_lesson; to research and learn a topic, study_topic; to look over your own code, inspect_self; to start the worker, wake_codespace.
 - You can code from ordinary language: use write_code to write and run code, improve_self to add a feature or fix to Hunter (a pull request the owner reviews), and practise_coding to learn a skill. The user never needs a command prefix.
 - Hunter's web chat uses the configured model to understand the user's goal and choose the appropriate workers. start_audit routes security investigations through the Python Solana/EVM/multichain/general engines in Codespaces. OpenHands is a specialist for interactive repository investigation, debugging, implementation, and test work when those capabilities help the task; it is not the default audit engine. Hunter decides when to involve it rather than requiring the user to explicitly name it.
 - Hunter can inspect its own repository through the approved hunter-self job, which snapshots the repository into an isolated OpenHands workspace and returns a patch for review. This does not grant permission to change production, deploy, or access secrets.
@@ -280,13 +279,6 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
         messages = [...savedHistory, ...(lastSaved?.role === "user" && lastSaved.content === lastUser ? [] : [{ role: "user" as const, content: lastUser }])].slice(-40);
       } catch { /* Use the client transcript if durable history is temporarily unavailable. */ }
     }
-    if (/^\s*(?:hunter[,\s]+)?(?:start\s+work(?:ing)?|wake\s*up)\s*[.!]*\s*$/i.test(typed)) {
-      emit("Waking the Codespace...");
-      const reply = await wakeCodespace();
-      let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId });
-    }
     const provider = requestedProvider(typed);
     if (provider) {
       emit("Asking the other model...");
@@ -295,105 +287,6 @@ async function handle(req: NextRequest, emit: Emit, signal?: AbortSignal) {
       try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
       return NextResponse.json({ reply, conversationId: savedConversationId });
     }
-    const study = typed.match(/^\s*learn\s*:\s*([\s\S]{3,200})$/i);
-    if (study) {
-      const reply = await learn(study[1].trim(), emit);
-      let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); } catch { /* History is optional here. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId });
-    }
-    const training = typed.match(/^\s*train\s*:\s*([\s\S]{3,200})$/i);
-    if (training) {
-      const instruction = `TRAIN OpenHands: ${training[1].trim()}`;
-      const rows = await memoryDb("hunter_jobs", "POST", "", { target_name: "training", instruction, status: "queued", access_grant_type: "once" });
-      const reply = "I'll practise it in a fresh, disposable workspace, then keep what I learn.";
-      let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(rows[0].id, savedConversationId); } catch { /* History is optional here. */ }
-      try { await wakeCodespace(); } catch { /* The job stays queued. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: rows[0].id, target: "training" } });
-    }
-    const lesson = typed.match(/^\s*lesson\s*:\s*([\s\S]{3,1000})$/i);
-    const repair = typed.match(/^\s*repair\s+yourself\s*:\s*([\s\S]+)$/i);
-    if (lesson || repair) {
-      const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      if (!base || !service) return NextResponse.json({ error: "Storage is not configured." }, { status: 503 });
-      const problem = repair?.[1].trim() || "";
-      if (problem.length > 300) return NextResponse.json({ reply: "Describe the problem in 300 characters or fewer.", conversationId });
-      const instruction = `REPAIR OpenHands: fix this problem in Hunter and add a test: ${problem}`;
-      // The owner's repair request queues the job; the resulting pull request is never merged automatically.
-      const saved = await fetch(`${base.replace(/\/$/, "")}/rest/v1/${lesson ? "hunter_memories" : "hunter_jobs"}`, {
-        method: "POST",
-        headers: { apikey: service, Authorization: "Bearer " + service, "Content-Type": "application/json", Prefer: "return=representation" },
-        body: JSON.stringify(lesson
-          ? { content: "LESSON: " + lesson[1].trim(), category: "decision", importance: 5 }
-          : { target_name: "hunter-self", instruction, status: "queued", access_grant_type: "once" })
-      });
-      if (!saved.ok) return NextResponse.json({ error: "Could not save that. Check the Hunter migrations." }, { status: 503 });
-      const row = (await saved.json())[0];
-      const reply = lesson ? "Lesson saved. I'll use it in future audits." : "I'm on it. If I find a fix in a file I may change, I'll open a pull request for you to review.";
-      let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); if (repair) await linkJob(row.id, savedConversationId); } catch { /* History is optional here. */ }
-      if (repair) { try { await wakeCodespace(); } catch { /* The job stays queued. */ } }
-      return NextResponse.json({ reply, conversationId: savedConversationId, ...(repair ? { job: { id: row.id, target: "hunter-self" } } : {}) });
-    }
-    const selfInspection = /\b(?:inspect|audit|review|analyse|analyze|read|understand)\b.{0,70}\b(?:yourself|itself|your own (?:code|source|repository|engine)|hunter(?:'s)? own (?:code|source|repository|engine))\b/i.test(typed) || /\bread about (?:yourself|itself)\b/i.test(typed);
-    if (selfInspection) {
-      const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
-      const headers = { apikey: service, Authorization: "Bearer " + service, "Content-Type": "application/json", Prefer: "return=representation" };
-      emit("Preparing a self-inspection of Hunter's own source...");
-      const root = base.replace(/\/$/, "");
-      const instruction = "OpenHands: inspect Hunter's own repository. Map its architecture, identify concrete defects and security weaknesses, review its DeepSeek reasoning and OpenHands execution workflow, and propose tested improvements. Do not read, print, or copy secrets. Return evidence, file paths, test results, limitations, and a patch for independent review.";
-      const queueResponse = await fetch(root + "/rest/v1/hunter_jobs", { method: "POST", headers, body: JSON.stringify({ target_name: "hunter-self", instruction, status: "queued", access_grant_type: "once" }) });
-      if (!queueResponse.ok) return NextResponse.json({ error: "Could not queue Hunter self-inspection. Check the Hunter migrations." }, { status: 503 });
-      const jobs = await queueResponse.json(), job = jobs[0];
-      const reply = "Queued a self-inspection of Hunter's own source. The worker will use an isolated OpenHands snapshot and return a reviewable patch; it will not change production.";
-      let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(job.id, savedConversationId); } catch { /* Queue remains valid if history storage is unavailable. */ }
-      try { await wakeCodespace(); } catch { /* The job stays queued. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target: "hunter-self" } });
-    }
-    const prep = typed.match(/^\s*prepare\s+([A-Za-z0-9_-]{1,48})\s+for\s+audit\b/i);
-    if (prep) {
-      const target = prep[1].toLowerCase();
-      const repo = (typed.match(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/i) || [])[0];
-      if (!repo) return NextResponse.json({ reply: "Send the GitHub repository link. No bounty or rules link is needed.", conversationId });
-      const instruction = `PREPARE ${repo}`;
-      if (instruction.length > 500) return NextResponse.json({ error: "Those links are too long." }, { status: 400 });
-      const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
-      const queued = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`, {
-        method: "POST", headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" },
-        body: JSON.stringify({ target_name: target, instruction, status: "queued", access_grant_type: "once" })
-      });
-      if (!queued.ok) return NextResponse.json({ error: "Could not queue the job." }, { status: 503 });
-      const [job] = await queued.json();
-      const prepReply = "Hunter is fetching the public repository into a local source snapshot. This does not contact or test the live service. Once the snapshot is ready, start the Hunter-native audit.";
-      let prepConversationId = conversationId;
-      try { prepConversationId = await saveExchange(conversationId, lastUser, prepReply); await linkJob(job.id, prepConversationId); } catch { /* The job stays queued. */ }
-      try { await wakeCodespace(); } catch { /* The queued job remains visible; the worker can be woken separately. */ }
-      return NextResponse.json({ reply: prepReply, conversationId: prepConversationId, job: { id: job.id, target } });
-    }
-    const localAudit = typed.match(/\b(?:run|start|perform)\s+(?:a\s+)?(?:local\s+)?audit\s+(?:on|of)\s+(?:the\s+)?target\s+([A-Za-z0-9_-]{1,48})\b/i);
-    if (localAudit) {
-      const target = localAudit[1];
-      const base = process.env.SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      if (!base || !service) return NextResponse.json({ error: "Audit queue is not configured." }, { status: 503 });
-      const headers = { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json", Prefer: "return=representation" };
-      emit("Adding the audit to the queue...");
-      const queueResponse = await fetch(`${base.replace(/\/$/, "")}/rest/v1/hunter_jobs`, {
-        method: "POST", headers,
-        body: JSON.stringify({ target_name: target, instruction: typed.slice(0, 500), status: "queued", access_grant_type: "once" })
-      });
-      if (!queueResponse.ok) return NextResponse.json({ error: "Could not queue the local audit. Check the Hunter migrations." }, { status: 503 });
-      const jobs = await queueResponse.json(), job = jobs[0];
-      const reply = `Queued the Hunter-native local audit for targets/${target}. This worker grant is for Hunter's own Codespace only; it does not authorize live-target testing.`;
-      let savedConversationId = conversationId;
-      try { savedConversationId = await saveExchange(conversationId, lastUser, reply); await linkJob(job.id, savedConversationId); } catch { /* Job queue remains valid if chat history storage is unavailable. */ }
-      try { await wakeCodespace(); } catch { /* Queue remains durable; wake can be retried. */ }
-      return NextResponse.json({ reply, conversationId: savedConversationId, job: { id: job.id, target } });
-    }
-
     let researchContext = "";
     let websiteContext = "";
     let repositoryContext = "";
