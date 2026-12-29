@@ -138,7 +138,7 @@ def prepare(repo_url, name):
     if target.exists() or staging.exists():
         raise RuntimeError(f"targets/{name} already exists or is being prepared; refusing to overwrite it.")
     targets.mkdir(exist_ok=True)
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
     try:
         subprocess.run(
             ["git", "-c", "core.hooksPath=/dev/null", "clone", "--depth", "1",
