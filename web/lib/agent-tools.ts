@@ -246,7 +246,7 @@ async function execute(name: string, raw: string, emit: Emit, conversationId?: s
     if (!rows.length || rows[0].status !== "paused") throw new Error("Pause the live OpenHands agent before using its terminal.");
     const requestId = crypto.randomUUID();
     await memoryDb("hunter_openhands_sessions", "PATCH", "?job_id=eq." + id, { terminal_command: command, terminal_request_id: requestId, terminal_response: null, terminal_response_id: null });
-    const deadline = Date.now() + 90000;
+    const deadline = Date.now() + 240000;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       const latest = await memoryDb("hunter_openhands_sessions", "GET", "?job_id=eq." + id + "&select=terminal_response,terminal_response_id");
@@ -491,7 +491,7 @@ function modelCaller(emit: Emit, signal?: AbortSignal) {
     for (let step = 0; step < candidates.length; step++) {
       const index = (current + step) % candidates.length;
       const { apiKey, baseUrl, model, extra } = candidates[index];
-      const limit = AbortSignal.timeout(step === candidates.length - 1 ? 90000 : 60000);
+      const limit = AbortSignal.timeout(step === candidates.length - 1 ? 150000 : 120000);
       try {
         const response = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
