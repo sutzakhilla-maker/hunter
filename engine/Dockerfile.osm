@@ -12,7 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     grep sed gawk git ripgrep python3 \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 --shell /bin/bash osm
+RUN mkdir -p /usr/share/doc/hunter-osm
 COPY --from=build /out/osm /usr/local/bin/osm
+COPY --from=build /src/osm/LICENSE /usr/share/doc/hunter-osm/LICENSE
 COPY --from=build /src/osm/agent/skills /home/osm/.osm/skills
 COPY --from=build /src/osm/agent/lessons /home/osm/.osm/lessons
 RUN chown -R 10001:10001 /home/osm
