@@ -79,6 +79,7 @@ def run_review(target, instruction, job, on_progress=None, job_state=None):
         on_progress(["OSM specialist: reviewing the read-only repository snapshot in an isolated container."])
 
     proc = None
+    paused = False
     try:
         with tempfile.TemporaryFile(mode="w+b") as output:
             proc = subprocess.Popen(args, cwd=target.parent, env=env, stdout=output,
@@ -87,8 +88,14 @@ def run_review(target, instruction, job, on_progress=None, job_state=None):
             while proc.poll() is None:
                 state = job_state() if job_state else "running"
                 if state == "paused":
+                    if not paused:
+                        pause = subprocess.run(["docker", "pause", container], capture_output=True, timeout=20)
+                        paused = pause.returncode == 0
                     time.sleep(2)
                     continue
+                if paused:
+                    subprocess.run(["docker", "unpause", container], capture_output=True, timeout=20)
+                    paused = False
                 if state not in ("running",):
                     proc.terminate()
                     try:
