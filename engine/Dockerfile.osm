@@ -15,9 +15,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN mkdir -p /usr/share/doc/hunter-osm
 COPY --from=build /out/osm /usr/local/bin/osm
 COPY --from=build /src/osm/LICENSE /usr/share/doc/hunter-osm/LICENSE
-COPY --from=build /src/osm/agent/skills /home/osm/.osm/skills
-COPY --from=build /src/osm/agent/lessons /home/osm/.osm/lessons
-RUN chown -R 10001:10001 /home/osm
+COPY --from=build /src/osm/agent/skills /opt/osm/skills
+COPY --from=build /src/osm/agent/lessons /opt/osm/lessons
+COPY --chmod=755 osm-entrypoint.sh /usr/local/bin/hunter-osm-entrypoint
+RUN chown -R 10001:10001 /home/osm /opt/osm
 USER 10001:10001
 ENV HOME=/home/osm
-ENTRYPOINT ["/usr/local/bin/osm"]
+ENTRYPOINT ["/usr/local/bin/hunter-osm-entrypoint"]
