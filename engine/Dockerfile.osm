@@ -1,0 +1,21 @@
+# Build a pinned OSM source-review runner. OSM runs inside its own Bubblewrap jail.
+FROM golang:1.24-bookworm AS build
+ARG OSM_COMMIT=59bd7d8958e8dc830a7ffc6996e0665e9cc06e94
+RUN git clone --filter=blob:none https://github.com/Limbo0x01/osm.git /src/osm \
+ && git -C /src/osm checkout --detach "$OSM_COMMIT"
+WORKDIR /src/osm/agent
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/osm ./cmd/osm
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bubblewrap util-linux passt nftables bash ca-certificates coreutils findutils \
+    grep sed gawk git ripgrep python3 \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 --shell /bin/bash osm
+COPY --from=build /out/osm /usr/local/bin/osm
+COPY --from=build /src/osm/agent/skills /home/osm/.osm/skills
+COPY --from=build /src/osm/agent/lessons /home/osm/.osm/lessons
+RUN chown -R 10001:10001 /home/osm
+USER 10001:10001
+ENV HOME=/home/osm
+ENTRYPOINT ["/usr/local/bin/osm"]
