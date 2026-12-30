@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from llm_config import chat_config
+from guard import find_symlinks
 
 IMAGE = os.getenv("HUNTER_OSM_IMAGE", "hunter-osm:latest")
 TIMEOUT_SECONDS = 1800
@@ -19,15 +20,18 @@ SECRET_ENV = {
 }
 
 
-def run_review(target, instruction, job, on_progress=None, is_running=None):
+def run_review(target, instruction, job, on_progress=None, job_state=None):
     """Return (report, detail). OSM never receives Hunter credentials or a writable target."""
     config = chat_config()
     if not config.get("api_key"):
         return "", "OSM skipped: Hunter has no configured model API key."
 
     target = Path(target).resolve(strict=True)
-    if not target.is_dir():
-        return "", "OSM skipped: repository snapshot is not a directory."
+    if not target.is_dir() or not target.is_relative_to((Path(__file__).resolve().parent.parent / "targets").resolve()):
+        return "", "OSM skipped: target must be a prepared repository under Hunter targets/."
+    links = find_symlinks(target)
+    if links:
+        return "", "OSM skipped: refusing repository symlinks: " + ", ".join(links[:5])
     ident = re.sub(r"[^A-Za-z0-9_.-]", "-", str(job.get("id") or "job"))[:40]
     container = "hunter-osm-" + ident
     prompt = (
@@ -81,7 +85,11 @@ def run_review(target, instruction, job, on_progress=None, is_running=None):
                                     stderr=subprocess.STDOUT, start_new_session=True)
             deadline = time.monotonic() + TIMEOUT_SECONDS
             while proc.poll() is None:
-                if is_running and not is_running():
+                state = job_state() if job_state else "running"
+                if state == "paused":
+                    time.sleep(2)
+                    continue
+                if state not in ("running",):
                     proc.terminate()
                     try:
                         proc.wait(timeout=8)
@@ -121,4 +129,7 @@ def run_review(target, instruction, job, on_progress=None, is_running=None):
         return "", f"OSM runner failed: {str(exc)[:1000]}"
     finally:
         # The Docker CLI can be killed while the daemon-owned container keeps running.
-        subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=30)
+        try:
+            subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
