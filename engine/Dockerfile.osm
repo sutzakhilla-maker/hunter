@@ -4,7 +4,7 @@ ARG OSM_COMMIT=59bd7d8958e8dc830a7ffc6996e0665e9cc06e94
 RUN git clone --filter=blob:none https://github.com/Limbo0x01/osm.git /src/osm \
  && git -C /src/osm checkout --detach "$OSM_COMMIT"
 WORKDIR /src/osm/agent
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/osm ./cmd/osm
+RUN mkdir -p /out && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/osm ./cmd/osm
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && useradd --create-home --uid 10001 --shell /bin/bash osm
 RUN mkdir -p /usr/share/doc/hunter-osm
 COPY --from=build /out/osm /usr/local/bin/osm
+RUN /usr/local/bin/osm -version
 COPY --from=build /src/osm/LICENSE /usr/share/doc/hunter-osm/LICENSE
 COPY --from=build /src/osm/agent/skills /opt/osm/skills
 COPY --from=build /src/osm/agent/lessons /opt/osm/lessons
