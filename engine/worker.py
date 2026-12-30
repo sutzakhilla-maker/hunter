@@ -348,7 +348,7 @@ def run_job(job, on_progress=None):
                 osm_report, osm_detail = run_osm_review(
                     ROOT / "targets" / name, audit_instruction.strip(), job,
                     on_progress=on_progress,
-                    is_running=(lambda: job_status(job["id"])) if job.get("id") else None,
+                    job_state=(lambda: job_status(job["id"])) if job.get("id") else None,
                 )
                 print("OSM specialist:", osm_detail)
             except Exception as exc:
