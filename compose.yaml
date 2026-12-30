@@ -5,12 +5,21 @@ services:
     image: hunter-sandbox
     command: "true"
 
+  osm-image:
+    build:
+      context: ./engine
+      dockerfile: Dockerfile.osm
+    image: hunter-osm:latest
+    entrypoint: ["/bin/true"]
+
   worker:
     build:
       context: ./engine
       dockerfile: Dockerfile.worker
     depends_on:
       sandbox:
+        condition: service_completed_successfully
+      osm-image:
         condition: service_completed_successfully
     env_file: .env
     user: "${HUNTER_UID:?set HUNTER_UID}:${HUNTER_GID:?set HUNTER_GID}"
