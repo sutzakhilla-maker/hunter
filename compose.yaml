@@ -10,7 +10,7 @@ services:
       context: ./engine
       dockerfile: Dockerfile.osm
     image: hunter-osm:latest
-    command: "true"
+    entrypoint: ["/bin/true"]
 
   worker:
     build:
