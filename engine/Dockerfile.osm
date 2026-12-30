@@ -17,8 +17,9 @@ COPY --from=build /out/osm /usr/local/bin/osm
 COPY --from=build /src/osm/LICENSE /usr/share/doc/hunter-osm/LICENSE
 COPY --from=build /src/osm/agent/skills /opt/osm/skills
 COPY --from=build /src/osm/agent/lessons /opt/osm/lessons
-COPY --chmod=755 osm-entrypoint.sh /usr/local/bin/hunter-osm-entrypoint
-RUN chown -R 10001:10001 /home/osm /opt/osm
+COPY osm-entrypoint.sh /usr/local/bin/hunter-osm-entrypoint
+RUN chmod 755 /usr/local/bin/hunter-osm-entrypoint \
+ && chown -R 10001:10001 /home/osm /opt/osm
 USER 10001:10001
 ENV HOME=/home/osm
 ENTRYPOINT ["/usr/local/bin/hunter-osm-entrypoint"]
